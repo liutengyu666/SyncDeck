@@ -29,7 +29,10 @@
         <Quote class="quote-icon" :size="28" :stroke-width="1" />
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
-        <div class="card-hint">轻点或双击翻转卡片</div>
+        <button class="btn-flip-hint" @click.stop="flip">
+          <RotateCcw :size="13" :stroke-width="1.5" />
+          <span>翻转查看答案</span>
+        </button>
         <router-link
           v-if="card.noteFileName"
           :to="`/notes/${card.noteId}`"
@@ -70,7 +73,7 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, onMounted } from 'vue'
-import { Quote, FileText } from 'lucide-vue-next'
+import { Quote, FileText, RotateCcw } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
 import type { Card, ReviewRating, SwipeDirection } from '@/types'
@@ -304,10 +307,25 @@ function rate(rating: ReviewRating) {
   }
 }
 
-.card-hint {
+.btn-flip-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: @space-xs;
+  padding: @space-xs @space-md;
   font-size: @font-size-xs;
   color: @color-text-muted;
-  letter-spacing: 0.1em;
+  background: transparent;
+  border: 1px solid @color-border;
+  border-radius: @radius-full;
+  letter-spacing: 0.05em;
+  transition: all @transition-fast;
+  cursor: pointer;
+
+  &:hover {
+    color: @color-text-primary;
+    border-color: @color-border-hover;
+    background: @color-surface;
+  }
 }
 
 .card-source {

@@ -151,3 +151,33 @@ export async function generateQuestion(
     keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
   }
 }
+
+// ===== AI 笔记摘要 =====
+
+const SUMMARY_SYSTEM_PROMPT = `你是一个善于提炼重点的阅读助手。阅读以下笔记内容，生成一段简短的摘要（100-200字）。
+
+要求：
+- 抓住最核心的 2-4 个要点
+- 用简洁的中文表达
+- 不需要问候语和客套话
+- 直接返回摘要文本，不用 JSON 格式`
+
+/**
+ * 生成笔记的 AI 摘要
+ *
+ * 失败时返回 null，调用方自行降级处理。
+ */
+export async function generateSummary(
+  config: AIConfig,
+  noteContent: string
+): Promise<string | null> {
+  try {
+    const raw = await callAI(config, SUMMARY_SYSTEM_PROMPT, noteContent)
+    // 清理可能的多余空白和换行
+    const cleaned = raw.trim().replace(/\n{3,}/g, '\n\n')
+    return cleaned || null
+  } catch (e) {
+    console.warn('[AI] 生成摘要失败', e)
+    return null
+  }
+}

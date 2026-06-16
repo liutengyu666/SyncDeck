@@ -35,6 +35,28 @@
         </span>
       </div>
 
+      <!-- AI 摘要 -->
+      <div v-if="note.aiSummary" class="ai-summary-box">
+        <div class="ai-summary-header">
+          <Sparkles :size="14" :stroke-width="1.5" />
+          <span>AI 摘要</span>
+        </div>
+        <p class="ai-summary-text">{{ note.aiSummary }}</p>
+      </div>
+      <div v-else-if="summarizing" class="ai-summary-box ai-summary-loading">
+        <div class="spinner-sm" />
+        <span>AI 正在生成摘要...</span>
+      </div>
+      <button
+        v-else-if="aiConfigured"
+        class="btn-summarize"
+        @click="triggerSummary"
+        :disabled="summarizing"
+      >
+        <Sparkles :size="14" :stroke-width="1.5" />
+        <span>AI 生成摘要</span>
+      </button>
+
       <!-- Markdown 渲染正文 -->
       <article class="markdown-body" v-html="renderedHtml" @click="onWikilinkClick" />
     </main>
@@ -51,14 +73,20 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadAllNotes } from '@/services/storage'
 import { renderMarkdown } from '@/services/markdown'
+import { generateSummary } from '@/services/ai'
+import { useSettingsStore } from '@/stores/settings'
 import { findCommonDirPrefix, parentDir } from '@/utils/tree'
-import { ChevronRight, Folder, FileText } from 'lucide-vue-next'
+import { ChevronRight, Folder, FileText, Sparkles } from 'lucide-vue-next'
 import type { NoteSource } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
 const note = ref<NoteSource | null>(null)
 const allNotes = ref<NoteSource[]>([])
+const settingsStore = useSettingsStore()
+const summarizing = ref(false)
+
+const aiConfigured = computed(() => !!settingsStore.settings.aiApiKey)
 
 async function loadNote() {
   const id = decodeURIComponent(route.params.id as string)
@@ -68,6 +96,31 @@ async function loadNote() {
 
 onMounted(loadNote)
 watch(() => route.params.id, loadNote)
+
+async function triggerSummary() {
+  if (!note.value || summarizing.value) return
+  summarizing.value = true
+  try {
+    const result = await generateSummary(
+      {
+        apiKey: settingsStore.settings.aiApiKey,
+        baseUrl: settingsStore.settings.aiBaseUrl,
+        model: settingsStore.settings.aiModel,
+      },
+      note.value.content
+    )
+    if (result && note.value) {
+      note.value.aiSummary = result
+      // 持久化到 IndexedDB
+      const { saveNotes } = await import('@/services/storage')
+      await saveNotes([note.value])
+    }
+  } catch (e) {
+    console.warn('[NoteDetail] AI 摘要生成失败', e)
+  } finally {
+    summarizing.value = false
+  }
+}
 
 const hasFrontmatter = computed(() => {
   return note.value && Object.keys(note.value.frontmatter).length > 0
@@ -245,6 +298,81 @@ function onWikilinkClick(e: MouseEvent) {
   background: @color-surface;
   border-radius: @radius-full;
   color: @color-text-secondary;
+}
+
+// ===== AI 摘要 =====
+.ai-summary-box {
+  margin-bottom: @space-lg;
+  padding: @space-md @space-lg;
+  background: linear-gradient(135deg, rgba(138, 131, 119, 0.04), rgba(168, 92, 80, 0.03));
+  border: 1px solid @color-border;
+  border-radius: @radius-md;
+  border-left: 3px solid @color-accent;
+}
+
+.ai-summary-header {
+  display: flex;
+  align-items: center;
+  gap: @space-xs;
+  margin-bottom: @space-sm;
+  font-size: @font-size-xs;
+  font-weight: 600;
+  color: @color-text-secondary;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+
+  svg {
+    color: @color-warning;
+  }
+}
+
+.ai-summary-text {
+  font-size: @font-size-sm;
+  color: @color-text-primary;
+  line-height: 1.8;
+  margin: 0;
+}
+
+.ai-summary-loading {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+  color: @color-text-muted;
+  font-size: @font-size-sm;
+}
+
+.spinner-sm {
+  width: 14px;
+  height: 14px;
+  border: 2px solid @color-border;
+  border-top-color: @color-accent;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+.btn-summarize {
+  display: inline-flex;
+  align-items: center;
+  gap: @space-xs;
+  margin-bottom: @space-lg;
+  padding: @space-sm @space-md;
+  background: transparent;
+  border: 1px dashed @color-border-hover;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  color: @color-text-muted;
+  transition: all @transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: @color-warning;
+    color: darken(@color-warning, 10%);
+    background: rgba(181, 154, 90, 0.06);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 }
 
 // ===== Markdown Typography =====

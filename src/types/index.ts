@@ -12,6 +12,8 @@ export interface NoteSource {
   repoName?: string
   /** 文件最后修改时间 */
   lastModified?: number
+  /** AI 生成的内容摘要（笔记详情页展示） */
+  aiSummary?: string
 }
 
 /** 一张复习卡片 */
