@@ -40,19 +40,23 @@
 import { useRoute } from 'vue-router'
 import { useCardStore } from '@/stores/card'
 import { BookHeart, Library, Settings2, RotateCcw } from 'lucide-vue-next'
+import type { ReviewRating, SwipeDirection } from '@/types'
 
 const route = useRoute()
 const cardStore = useCardStore()
 
 function handleForget() {
   if (cardStore.currentCard) {
-    cardStore.swipeCard('left')
-    cardStore.commitReview({
+    const reviewResult = {
       cardId: cardStore.currentCard.id,
-      rating: 1,
-      direction: 'left',
+      rating: 1 as ReviewRating,
+      direction: 'left' as SwipeDirection,
       timestamp: Date.now(),
-    })
+    }
+
+    // 修复：必须传入 reviewResult，Store 才会更新 FSRS 状态并持久化
+    cardStore.swipeCard('left', reviewResult)
+    cardStore.commitReview(reviewResult)
   }
 }
 </script>

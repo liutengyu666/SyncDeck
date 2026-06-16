@@ -162,16 +162,18 @@ function deckPlateStyle(n: number) {
 function handleSwipe(direction: SwipeDirection, rating: ReviewRating) {
   if (!currentCard.value) return
 
-  // 乐观更新：立即切卡
-  cardStore.swipeCard(direction)
-
-  // 后台写入
-  cardStore.commitReview({
+  const reviewResult = {
     cardId: currentCard.value.id,
     rating,
     direction,
     timestamp: Date.now(),
-  })
+  }
+
+  // 修复：必须传入 reviewResult，Store 才会更新 FSRS 状态并持久化
+  cardStore.swipeCard(direction, reviewResult)
+
+  // 后台写入复习记录
+  cardStore.commitReview(reviewResult)
 }
 
 function handleFlip() {

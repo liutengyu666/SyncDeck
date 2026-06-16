@@ -80,7 +80,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, onMounted } from 'vue'
+import { ref, computed, inject, watch } from 'vue'
 import { Quote, FileText, RotateCcw, Sparkles } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
@@ -101,13 +101,13 @@ const cardStore = useCardStore()
 /** 当前卡片是否正在被 AI 处理 */
 const isLoading = computed(() => cardStore.loadingCardIds.has(props.card.id))
 
-// ===== 注册 flip 方法供键盘快捷键调用（仅顶层卡片） =====
+// ===== 注册 flip 方法供键盘快捷键调用（仅顶层卡片，响应式跟随） =====
 const registerFlip = inject<(fn: () => void) => void>('registerFlip', undefined)
-onMounted(() => {
-  if (props.stackIndex === 0 && registerFlip) {
+watch(() => props.stackIndex, (newIdx) => {
+  if (newIdx === 0 && registerFlip) {
     registerFlip(flip)
   }
-})
+}, { immediate: true })
 
 // ===== 手势 =====
 const isFlipped = ref(false)
@@ -245,6 +245,8 @@ function rate(rating: ReviewRating) {
   background: @color-bg-card;
   border: 1px solid @color-border;
   box-shadow: @shadow-card;
+  /* 修复：transition 放在基础类上，保证翻转和翻回都有动画 */
+  transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .card-face--front {
@@ -258,7 +260,6 @@ function rate(rating: ReviewRating) {
 .card-item--flipped {
   .card-face--front { transform: rotateY(180deg); }
   .card-face--back  { transform: rotateY(0deg); }
-  .card-face { transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1); }
 }
 
 .card-content {

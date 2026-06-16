@@ -98,14 +98,21 @@ export const useCardStore = defineStore('card', () => {
 
     if (result) {
       history.value.push(result)
-      // 如果卡片需要再次复习，根据 FSRS 计算下次复习时间后放回队列
+
+      // 修复：无论左右划，都必须根据 FSRS 计算并更新卡片的新记忆周期
+      const fsrs = createFSRSScheduler()
+      const updatedCard = fsrs.schedule(swiped, result.rating)
+
+      // 左滑（遗忘）：重新插入今天队列的较后位置
       if (direction === 'left') {
-        // 左滑 = 不知道，放回队列尾部较近位置
-        const fsrs = createFSRSScheduler()
-        const updated = fsrs.schedule(swiped, 1) // 最低评分
-        cards.value.push(updated)
+        cards.value.push(updatedCard)
         cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
       }
+
+      // 修复：异步持久化卡片的最新 FSRS 状态到 IndexedDB
+      import('@/services/storage').then(({ updateCard }) => {
+        updateCard(updatedCard).catch(console.error)
+      })
     }
   }
 
