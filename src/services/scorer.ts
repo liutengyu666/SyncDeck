@@ -11,7 +11,7 @@ import type { ReviewRating, AIJudgeResult } from '@/types'
  */
 
 /** 中文/英文分词 */
-function tokenize(text: string): string[] {
+export function tokenize(text: string): string[] {
   // 去掉标点，按空格和常见分隔符拆分
   const cleaned = text
     .toLowerCase()

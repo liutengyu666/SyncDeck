@@ -126,16 +126,12 @@ export async function judgeAnswer(
 
 // ===== 出题 =====
 
-const GENERATE_SYSTEM_PROMPT = `你是一个优秀的出题助手。阅读以下笔记内容，生成一道用于复习的简答题。
-
-要求：
-- 题目应该考察对核心概念的理解，而非死记硬背
-- 答案应该简洁、包含关键信息
-- 标注出原文中支撑答案的关键句子（用于后续高亮）
-- 从答案中提取 3-5 个核心关键词（用于本地匹配评分，每个关键词 2-5 个字/词）
-
-你必须只返回 JSON，格式如下：
-{"question": "问题文本", "answer": "答案文本", "keySentences": ["原文中的关键句1"], "keywords": ["关键词1", "关键词2", "关键词3"]}`
+const GENERATE_SYSTEM_PROMPT = `You are a flashcard creator. Read the note and create 1 Q&A card testing the core concept.
+Rules:
+1. "q": A specific, answerable question about the key concept.
+2. "a": A concise, accurate answer.
+3. Output strictly in JSON: {"q": "...", "a": "..."}.
+4. All content MUST be in Simplified Chinese.`
 
 export async function generateQuestion(
   config: AIConfig,
@@ -144,23 +140,28 @@ export async function generateQuestion(
   const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent)
   const parsed = extractJSON(raw)
 
+  // 本地提取关键词，不再消耗 AI Token
+  const rawAnswer = parsed.a || noteContent.slice(0, 200)
+  const { tokenize } = await import('./scorer')
+  const keywords = tokenize(rawAnswer)
+    .filter((k: string) => k.length >= 2)
+    .slice(0, 5)
+
   return {
-    question: parsed.question || '请概括这段笔记的核心内容',
-    answer: parsed.answer || noteContent.slice(0, 200),
-    keySentences: Array.isArray(parsed.keySentences) ? parsed.keySentences : [],
-    keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+    question: parsed.q || '请概括这段笔记的核心内容',
+    answer: rawAnswer,
+    keySentences: [],
+    keywords,
   }
 }
 
 // ===== AI 笔记摘要 =====
 
-const SUMMARY_SYSTEM_PROMPT = `你是一个善于提炼重点的阅读助手。阅读以下笔记内容，生成一段简短的摘要（100-200字）。
-
-要求：
-- 抓住最核心的 2-4 个要点
-- 用简洁的中文表达
-- 不需要问候语和客套话
-- 直接返回摘要文本，不用 JSON 格式`
+const SUMMARY_SYSTEM_PROMPT = `You are a reading assistant. Summarize the note in 2-4 bullet points (100-200 chars total).
+Rules:
+1. Capture only the core ideas.
+2. Write plainly. No greetings, no filler.
+3. All output MUST be in Simplified Chinese.`
 
 /**
  * 生成笔记的 AI 摘要
