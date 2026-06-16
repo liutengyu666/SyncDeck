@@ -134,7 +134,7 @@ export const useCardStore = defineStore('card', () => {
    * 返回本次新创建的 pending 卡片
    */
   async function ensureCardsForNotes(
-    notes: { id: string }[],
+    notes: { id: string; fileName: string }[],
     dailyLimit: number
   ): Promise<Card[]> {
     const { loadAllCards } = await import('@/services/storage')
@@ -169,6 +169,7 @@ export const useCardStore = defineStore('card', () => {
     const newCards: Card[] = toProcess.map((note) => ({
       id: `card:${note.id}`,
       noteId: note.id,
+      noteFileName: note.fileName,
       question: '',
       answer: '',
       keywords: [],

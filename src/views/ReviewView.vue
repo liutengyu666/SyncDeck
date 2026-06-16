@@ -57,7 +57,10 @@ onMounted(async () => {
       // ensureCardsForNotes 会加载已有 pending 卡片 + 为新笔记创建 pending 卡片
       // 卡片已直接加入 store 队列，无需再 loadCards
       const dailyLimit = settingsStore.settings.dailyNewCards || 20
-      await cardStore.ensureCardsForNotes(notes, dailyLimit)
+      await cardStore.ensureCardsForNotes(
+        notes.map(n => ({ id: n.id, fileName: n.fileName })),
+        dailyLimit
+      )
 
       // 立即触发首张卡片的 AI 处理（后续卡片由 CardStack 的 watch 驱动）
       if (cardStore.currentCard && !cardStore.currentCard.aiGenerated) {
@@ -80,7 +83,10 @@ async function checkNewNotes() {
     const notes = await loadAllNotes()
     if (notes.length === 0) return
     const dailyLimit = settingsStore.settings.dailyNewCards || 20
-    await cardStore.ensureCardsForNotes(notes, dailyLimit)
+    await cardStore.ensureCardsForNotes(
+      notes.map(n => ({ id: n.id, fileName: n.fileName })),
+      dailyLimit
+    )
   } catch {
     // 静默失败
   }

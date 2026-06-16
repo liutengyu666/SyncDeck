@@ -30,6 +30,15 @@
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
         <div class="card-hint">轻点或双击翻转卡片</div>
+        <router-link
+          v-if="card.noteFileName"
+          :to="`/notes/${card.noteId}`"
+          class="card-source"
+          @click.stop
+        >
+          <FileText :size="11" :stroke-width="1.5" />
+          <span>{{ card.noteFileName }}</span>
+        </router-link>
       </div>
     </div>
 
@@ -61,7 +70,7 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, onMounted } from 'vue'
-import { Quote } from 'lucide-vue-next'
+import { Quote, FileText } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
 import type { Card, ReviewRating, SwipeDirection } from '@/types'
@@ -299,6 +308,25 @@ function rate(rating: ReviewRating) {
   font-size: @font-size-xs;
   color: @color-text-muted;
   letter-spacing: 0.1em;
+}
+
+.card-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: @space-sm;
+  padding: 2px @space-sm;
+  font-size: 11px;
+  color: @color-text-muted;
+  background: @color-surface;
+  border-radius: @radius-sm;
+  text-decoration: none;
+  transition: all @transition-fast;
+
+  &:hover {
+    color: @color-text-secondary;
+    background: @color-border;
+  }
 }
 
 .card-highlight {

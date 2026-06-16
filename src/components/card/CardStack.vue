@@ -28,12 +28,20 @@
       </TransitionGroup>
     </div>
 
-    <!-- 进度 -->
+    <!-- 进度 + 统计 -->
     <div v-if="cards.length > 0" class="card-stack__progress">
       <div class="progress-bar">
         <div class="progress-fill" :style="{ width: progressPercent + '%' }" />
       </div>
       <span class="progress-text">{{ progressText }}</span>
+      <div class="stats-row">
+        <span v-if="streak > 0" class="stat-item" title="连续复习天数">
+          🔥 {{ streak }} 天
+        </span>
+        <span v-if="totalReviewed > 0" class="stat-item" title="掌握率">
+          📊 {{ retentionRate }}%
+        </span>
+      </div>
     </div>
 
     <!-- 快捷键提示 -->
@@ -55,7 +63,7 @@ import CardItem from './CardItem.vue'
 import type { SwipeDirection, ReviewRating } from '@/types'
 
 const cardStore = useCardStore()
-const { visibleCards, cards, currentCard, remaining, reviewedToday } =
+const { visibleCards, cards, currentCard, remaining, reviewedToday, streak, totalReviewed, retentionRate } =
   storeToRefs(cardStore)
 
 // ===== 键盘快捷键：provide/inject 桥接 CardItem.flip() =====
@@ -287,6 +295,18 @@ function handleFlip() {
 }
 
 .progress-text {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+}
+
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: @space-md;
+  margin-top: 2px;
+}
+
+.stat-item {
   font-size: @font-size-xs;
   color: @color-text-muted;
 }
