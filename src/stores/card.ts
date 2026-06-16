@@ -280,10 +280,31 @@ export const useCardStore = defineStore('card', () => {
     }
   }
 
+  // ===== 预热任务队列（限制并发，防止 API 429） =====
+  let prewarmQueue: Card[] = []
+  let activePrewarmCount = 0
+  const MAX_PREWARM_CONCURRENCY = 1
+
+  function drainPrewarmQueue() {
+    while (activePrewarmCount < MAX_PREWARM_CONCURRENCY && prewarmQueue.length > 0) {
+      const card = prewarmQueue.shift()!
+      // 防止重复处理（可能在排队期间已被处理或正在加载中）
+      if (card.aiGenerated || loadingCardIds.value.has(card.id)) continue
+
+      activePrewarmCount++
+      processPendingCard(card)
+        .catch((e) => console.warn(`[JIT] 预热失败: ${card.id}`, e))
+        .finally(() => {
+          activePrewarmCount--
+          drainPrewarmQueue()
+        })
+    }
+  }
+
   /**
    * 后台预热：提前为队列中接下来的 N 张 pending 卡片调用 AI
    *
-   * 应在当前卡片已处理后调用（非阻塞，fire-and-forget）
+   * 使用任务队列保证最多并发 1 个请求，无论用户滑多快都不会触发 API 限流。
    */
   function prewarmCards(startIndex: number, count: number): void {
     const targets = cards.value
@@ -291,11 +312,13 @@ export const useCardStore = defineStore('card', () => {
       .filter((c) => !c.aiGenerated && !loadingCardIds.value.has(c.id))
 
     for (const card of targets) {
-      // fire-and-forget：不阻塞 UI，后台静默执行
-      processPendingCard(card).catch((e) =>
-        console.warn(`[JIT] 预热失败: ${card.id}`, e)
-      )
+      // 避免重复入队
+      if (!prewarmQueue.find((c) => c.id === card.id)) {
+        prewarmQueue.push(card)
+      }
     }
+
+    drainPrewarmQueue()
   }
 
   return {

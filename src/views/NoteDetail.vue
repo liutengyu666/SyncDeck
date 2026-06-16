@@ -71,7 +71,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { loadAllNotes } from '@/services/storage'
+import { loadAllNotes, loadNote as loadNoteById } from '@/services/storage'
 import { renderMarkdown } from '@/services/markdown'
 import { generateSummary } from '@/services/ai'
 import { useSettingsStore } from '@/stores/settings'
@@ -90,8 +90,15 @@ const aiConfigured = computed(() => !!settingsStore.settings.aiApiKey)
 
 async function loadNote() {
   const id = decodeURIComponent(route.params.id as string)
-  allNotes.value = await loadAllNotes()
-  note.value = allNotes.value.find((n) => n.id === id) || null
+  // 优化：按 ID 精确加载单篇笔记，避免将全部笔记读入内存
+  const single = await loadNoteById(id)
+  if (single) {
+    note.value = single
+  } else {
+    // fallback: 兼容旧卡片 ID 格式
+    allNotes.value = await loadAllNotes()
+    note.value = allNotes.value.find((n) => n.id === id) || null
+  }
 }
 
 onMounted(loadNote)

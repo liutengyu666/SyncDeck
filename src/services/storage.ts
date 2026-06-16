@@ -56,6 +56,29 @@ export async function loadAllNotes(): Promise<NoteSource[]> {
   return notes
 }
 
+/** 轻量加载：仅包含文件树所需字段，不加载 content/rawBody */
+export interface NoteTreeItem {
+  id: string
+  path: string
+  fileName: string
+  repoName?: string
+  lastModified?: number
+}
+
+export async function loadNotesTree(): Promise<NoteTreeItem[]> {
+  const items: NoteTreeItem[] = []
+  await noteStore.iterate<NoteSource, void>((value) => {
+    items.push({
+      id: value.id,
+      path: value.path,
+      fileName: value.fileName,
+      repoName: value.repoName,
+      lastModified: value.lastModified,
+    })
+  })
+  return items
+}
+
 /** 按 ID 加载单篇笔记 */
 export async function loadNote(id: string): Promise<NoteSource | null> {
   return noteStore.getItem<NoteSource>(id)

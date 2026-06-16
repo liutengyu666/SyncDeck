@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it'
+import { load as yamlLoad } from 'js-yaml'
 import taskLists from 'markdown-it-task-lists'
 import markdownItMark from 'markdown-it-mark'
 import markdownItKatex from 'markdown-it-katex'
@@ -77,31 +78,16 @@ function parseFrontmatter(content: string): {
   const match = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/)
   if (!match) return { frontmatter: {}, body: content }
 
-  const yaml = match[1]
   const body = content.slice(match[0].length)
-  const frontmatter: Record<string, any> = {}
 
-  for (const line of yaml.split('\n')) {
-    const kv = line.match(/^(\w[\w\s-]*):\s*(.+)$/)
-    if (kv) {
-      const key = kv[1].trim()
-      let value: any = kv[2].trim()
-      if (
-        (value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))
-      ) {
-        value = value.slice(1, -1)
-      }
-      if (value.startsWith('[') && value.endsWith(']')) {
-        value = value
-          .slice(1, -1)
-          .split(',')
-          .map((s: string) => s.trim())
-      }
-      frontmatter[key] = value
-    }
+  try {
+    const result = yamlLoad(match[1])
+    const frontmatter = typeof result === 'object' && result !== null ? result as Record<string, any> : {}
+    return { frontmatter, body }
+  } catch {
+    // 解析失败时返回空 frontmatter，不丢失正文
+    return { frontmatter: {}, body }
   }
-  return { frontmatter, body }
 }
 
 /**

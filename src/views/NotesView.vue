@@ -94,8 +94,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { loadAllNotes, removeNotes } from '@/services/storage'
+import { ref, computed, onMounted, watch } from 'vue'
+import { loadAllNotes, loadNotesTree, removeNotes } from '@/services/storage'
 import { importFolder } from '@/services/local-fs'
 import FileTree from '@/components/notes/FileTree.vue'
 import ContextMenu from '@/components/notes/ContextMenu.vue'
@@ -156,16 +156,40 @@ onMounted(async () => {
   await reloadNotes()
 })
 
+// 是否已加载完整内容（用于搜索）
+const hasFullContent = ref(false)
+
 async function reloadNotes() {
   try {
-    const loaded = await loadAllNotes()
-    notes.value = loaded
+    // 轻量加载：仅加载文件树所需字段，不加载 content/rawBody
+    const tree = await loadNotesTree()
+    notes.value = tree as NoteSource[]
+    hasFullContent.value = false
     debugInfo.value =
-      loaded.length > 0 ? '' : `已加载 0 条笔记 (${new Date().toLocaleTimeString()})`
+      tree.length > 0 ? '' : `已加载 0 条笔记 (${new Date().toLocaleTimeString()})`
   } catch (e: any) {
     errorMsg.value = `加载失败: ${e.message || e}`
   }
 }
+
+/** 搜索时按需加载完整笔记内容 */
+async function ensureFullContent() {
+  if (hasFullContent.value) return
+  try {
+    const full = await loadAllNotes()
+    notes.value = full
+    hasFullContent.value = true
+  } catch {
+    // 静默失败，降级使用轻量数据（搜索内容匹配可能不完整）
+  }
+}
+
+// 监听搜索：用户开始输入时加载完整内容
+watch(searchQuery, (q) => {
+  if (q.trim()) {
+    ensureFullContent()
+  }
+})
 
 async function handleImport() {
   importing.value = true

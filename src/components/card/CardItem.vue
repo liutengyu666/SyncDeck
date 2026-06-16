@@ -229,6 +229,8 @@ function rate(rating: ReviewRating) {
   perspective: 800px;
   transform-style: preserve-3d;
   will-change: transform, opacity;
+  /* 修复：禁止浏览器默认的左右滑动手势（前进/后退），仅允许上下滚动 */
+  touch-action: pan-y;
 }
 
 .card-face {

@@ -60,8 +60,19 @@ async function githubAPI(
   return response.json()
 }
 
+interface TreeItem {
+  path: string
+  mode: string
+  type: 'blob' | 'tree'
+  sha: string
+  size?: number
+}
+
 /**
- * 递归获取仓库目录下所有 .md 文件
+ * 使用 Git Trees API 一次性获取仓库全部文件树（O(1) 请求）
+ *
+ * 相比递归调用 /contents API，Trees API 一次请求即可拿到
+ * 整个仓库的扁平文件列表，彻底避免 Rate Limit 问题。
  */
 async function listMdFiles(
   token: string,
@@ -70,28 +81,34 @@ async function listMdFiles(
   branch: string,
   notePath: string
 ): Promise<GitHubContent[]> {
-  const allFiles: GitHubContent[] = []
+  // 使用 Git Trees API：一次请求获取完整文件树
+  const data = await githubAPI(
+    token,
+    `/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`
+  )
 
-  async function walk(dirPath: string) {
-    const contents: GitHubContent[] = await githubAPI(
-      token,
-      `/repos/${owner}/${repo}/contents/${dirPath}?ref=${branch}`
-    )
+  const tree: TreeItem[] = data.tree || []
 
-    // API 可能返回单个文件或数组
-    const items = Array.isArray(contents) ? contents : [contents]
+  // 前端过滤 .md 文件 + 限定 notePath 目录
+  const prefix = notePath ? notePath.replace(/\/$/, '') + '/' : ''
+  const mdFiles: GitHubContent[] = []
 
-    for (const item of items) {
-      if (item.type === 'file' && item.name.endsWith('.md')) {
-        allFiles.push(item)
-      } else if (item.type === 'dir' && !item.name.startsWith('.')) {
-        await walk(item.path)
-      }
-    }
+  for (const item of tree) {
+    if (item.type !== 'blob') continue
+    if (!item.path.endsWith('.md')) continue
+    if (item.path.startsWith('.')) continue
+    if (prefix && !item.path.startsWith(prefix)) continue
+
+    const name = item.path.split('/').pop() || item.path
+    mdFiles.push({
+      name,
+      path: item.path,
+      type: 'file',
+      download_url: `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${item.path}`,
+    })
   }
 
-  await walk(notePath || '')
-  return allFiles
+  return mdFiles
 }
 
 /**
