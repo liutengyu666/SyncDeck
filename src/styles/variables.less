@@ -1,0 +1,63 @@
+// ===== SyncDeck Design Tokens (Zen Paper) =====
+
+// Colors —— 原木纸质底色
+@color-bg:            #F7F5F0; // 羊皮纸色
+@color-bg-card:       #FEFDFC; // 纯白偏暖（卡片底色）
+@color-bg-card-front: #FEFDFC;
+@color-bg-card-back:  #FEFDFC;
+@color-surface:       #EBE6E0; // 极浅的灰色，用于输入框/hover
+@color-border:        #EBE6E0; // 柔和的边框线
+@color-border-hover:  #D6D0C4; // 加深的分割线
+
+@color-text-primary:   #3A352F; // 墨黑色（不纯黑，更护眼）
+@color-text-secondary: #706B63; // 深灰色
+@color-text-muted:     #A49E95; // 浅灰色（用于提示、次要信息）
+@color-text-accent:    #3A352F;
+
+// Accent —— 取消高饱和色彩，统一为沉静的木色调
+@color-accent:         #8A8377;
+@color-accent-hover:   #3A352F;
+@color-success:        #6B7A65; // 低饱和度的抹茶绿
+@color-danger:         #A85C50; // 低饱和度的砖红
+@color-warning:        #B59A5A;
+
+// Typography —— 引入双字体体系
+@font-family-serif: 'Noto Serif SC', serif;
+@font-family: 'Inter', 'PingFang SC', system-ui, sans-serif;
+
+@font-size-xs:   12px;
+@font-size-sm:   14px;
+@font-size-base: 16px;
+@font-size-lg:   20px;
+@font-size-xl:   24px;
+@font-size-xxl:  32px;
+
+// Spacing
+@space-xs:  4px;
+@space-sm:  8px;
+@space-md:  16px;
+@space-lg:  24px;
+@space-xl:  32px;
+@space-xxl: 48px;
+
+// Radius —— 减小圆角，增加纸张感
+@radius-sm:  4px;
+@radius-md:  8px;
+@radius-lg:  12px;
+@radius-xl:  16px;
+@radius-full: 50%;
+
+// Shadow —— 极度微弱的弥散阴影
+@shadow-card: 0 4px 20px rgba(58, 53, 47, 0.04), 0 1px 3px rgba(58, 53, 47, 0.02);
+@shadow-elevated: 0 8px 30px rgba(58, 53, 47, 0.06);
+
+// Transition
+@transition-fast:   150ms ease;
+@transition-normal: 250ms ease;
+@transition-slow:   400ms cubic-bezier(0.25, 0.8, 0.25, 1.2);
+
+// Z-index
+@z-card-stack: 1;
+@z-card-active: 10;
+@z-overlay: 100;
+@z-settings: 200;

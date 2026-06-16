@@ -1,0 +1,3601 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.gitignore
+index.html
+package.json
+public/favicon.svg
+public/icons.svg
+README.md
+src-tauri/.gitignore
+src-tauri/build.rs
+src-tauri/capabilities/default.json
+src-tauri/Cargo.toml
+src-tauri/icons/128x128.png
+src-tauri/icons/128x128@2x.png
+src-tauri/icons/32x32.png
+src-tauri/icons/icon.icns
+src-tauri/icons/icon.ico
+src-tauri/icons/icon.png
+src-tauri/icons/Square107x107Logo.png
+src-tauri/icons/Square142x142Logo.png
+src-tauri/icons/Square150x150Logo.png
+src-tauri/icons/Square284x284Logo.png
+src-tauri/icons/Square30x30Logo.png
+src-tauri/icons/Square310x310Logo.png
+src-tauri/icons/Square44x44Logo.png
+src-tauri/icons/Square71x71Logo.png
+src-tauri/icons/Square89x89Logo.png
+src-tauri/icons/StoreLogo.png
+src-tauri/src/lib.rs
+src-tauri/src/main.rs
+src-tauri/tauri.conf.json
+src/App.vue
+src/assets/hero.png
+src/components/card/CardItem.vue
+src/components/card/CardStack.vue
+src/components/layout/AppLayout.vue
+src/components/notes/FileTree.vue
+src/components/notes/TreeNode.vue
+src/components/settings/SettingsPanel.vue
+src/main.ts
+src/router/index.ts
+src/services/ai.ts
+src/services/fsrs.ts
+src/services/git.ts
+src/services/local-fs.ts
+src/services/markdown.ts
+src/services/storage.ts
+src/stores/card.ts
+src/stores/settings.ts
+src/styles/global.less
+src/styles/reset.less
+src/styles/variables.less
+src/types/index.ts
+src/utils/tree.ts
+src/views/NoteDetail.vue
+src/views/NotesView.vue
+src/views/ReviewView.vue
+src/views/SettingsView.vue
+tsconfig.app.json
+tsconfig.json
+tsconfig.node.json
+vite.config.ts
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".gitignore">
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+</file>
+
+<file path="index.html">
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SyncDeck</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+</file>
+
+<file path="package.json">
+{
+  "name": "syncedeck",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.11.0",
+    "@tauri-apps/cli": "^2.11.2",
+    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tauri-apps/plugin-fs": "^2.5.1",
+    "fsrs.js": "^1.2.2",
+    "isomorphic-git": "^1.38.4",
+    "localforage": "^1.10.0",
+    "markdown-it": "^14.2.0",
+    "pinia": "^3.0.4",
+    "vue": "^3.5.34",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.3",
+    "@vitejs/plugin-vue": "^6.0.6",
+    "@vue/tsconfig": "^0.9.1",
+    "less": "^4.6.6",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.12",
+    "vue-tsc": "^3.2.8"
+  }
+}
+</file>
+
+<file path="public/favicon.svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="46" fill="none" viewBox="0 0 48 46"><path fill="#863bff" d="M25.946 44.938c-.664.845-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.287c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.497 0-3.578-1.842-3.578H1.237c-.92 0-1.456-1.04-.92-1.788L10.013.474c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.579 1.842 3.579h11.377c.943 0 1.473 1.088.89 1.83L25.947 44.94z" style="fill:#863bff;fill:color(display-p3 .5252 .23 1);fill-opacity:1"/><mask id="a" width="48" height="46" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M25.842 44.938c-.664.844-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.183c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.498 0-3.579-1.842-3.579H1.133c-.92 0-1.456-1.04-.92-1.787L9.91.473c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.578 1.842 3.578h11.377c.943 0 1.473 1.088.89 1.832L25.843 44.94z" style="fill:#000;fill-opacity:1"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#ede6ff" rx="5.508" ry="14.704" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -4.47 31.516)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#ede6ff" rx="10.399" ry="29.851" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -39.328 7.883)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#7e14ff" rx="5.508" ry="30.487" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -25.913 -14.639)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -32.644 -3.334)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -34.34 30.47)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#ede6ff" rx="14.072" ry="22.078" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="rotate(93.35 24.506 48.493)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx=".387" cy="8.972" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(39.51 .387 8.972)"/></g><g filter="url(#k)"><ellipse cx="47.523" cy="-6.092" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 47.523 -6.092)"/></g><g filter="url(#l)"><ellipse cx="41.412" cy="6.333" fill="#47bfff" rx="5.971" ry="9.665" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 41.412 6.333)"/></g><g filter="url(#m)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#n)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#o)"><ellipse cx="35.651" cy="29.907" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 35.651 29.907)"/></g><g filter="url(#p)"><ellipse cx="38.418" cy="32.4" fill="#47bfff" rx="5.971" ry="15.297" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 38.418 32.4)"/></g></g><defs><filter id="b" width="60.045" height="41.654" x="-19.77" y="16.149" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-54.613" y="-7.533" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-49.64" y="2.03" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-45.045" y="20.029" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-43.513" y="21.178" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="15.756" y="-17.901" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-27.636" y="-22.853" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="20.116" y="-38.415" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="24.641" y="-11.323" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="8.244" y="-2.416" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="18.713" y="10.588" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter></defs></svg>
+</file>
+
+<file path="public/icons.svg">
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="bluesky-icon" viewBox="0 0 16 17">
+    <g clip-path="url(#bluesky-clip)"><path fill="#08060d" d="M7.75 7.735c-.693-1.348-2.58-3.86-4.334-5.097-1.68-1.187-2.32-.981-2.74-.79C.188 2.065.1 2.812.1 3.251s.241 3.602.398 4.13c.52 1.744 2.367 2.333 4.07 2.145-2.495.37-4.71 1.278-1.805 4.512 3.196 3.309 4.38-.71 4.987-2.746.608 2.036 1.307 5.91 4.93 2.746 2.72-2.746.747-4.143-1.747-4.512 1.702.189 3.55-.4 4.07-2.145.156-.528.397-3.691.397-4.13s-.088-1.186-.575-1.406c-.42-.19-1.06-.395-2.741.79-1.755 1.24-3.64 3.752-4.334 5.099"/></g>
+    <defs><clipPath id="bluesky-clip"><path fill="#fff" d="M.1.85h15.3v15.3H.1z"/></clipPath></defs>
+  </symbol>
+  <symbol id="discord-icon" viewBox="0 0 20 19">
+    <path fill="#08060d" d="M16.224 3.768a14.5 14.5 0 0 0-3.67-1.153c-.158.286-.343.67-.47.976a13.5 13.5 0 0 0-4.067 0c-.128-.306-.317-.69-.476-.976A14.4 14.4 0 0 0 3.868 3.77C1.546 7.28.916 10.703 1.231 14.077a14.7 14.7 0 0 0 4.5 2.306q.545-.748.965-1.587a9.5 9.5 0 0 1-1.518-.74q.191-.14.372-.293c2.927 1.369 6.107 1.369 8.999 0q.183.152.372.294-.723.437-1.52.74.418.838.963 1.588a14.6 14.6 0 0 0 4.504-2.308c.37-3.911-.63-7.302-2.644-10.309m-9.13 8.234c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.894 0 1.614.82 1.599 1.82.001 1-.705 1.82-1.6 1.82m5.91 0c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.893 0 1.614.82 1.599 1.82 0 1-.706 1.82-1.6 1.82"/>
+  </symbol>
+  <symbol id="documentation-icon" viewBox="0 0 21 20">
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="m15.5 13.333 1.533 1.322c.645.555.967.833.967 1.178s-.322.623-.967 1.179L15.5 18.333m-3.333-5-1.534 1.322c-.644.555-.966.833-.966 1.178s.322.623.966 1.179l1.534 1.321"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M17.167 10.836v-4.32c0-1.41 0-2.117-.224-2.68-.359-.906-1.118-1.621-2.08-1.96-.599-.21-1.349-.21-2.848-.21-2.623 0-3.935 0-4.983.369-1.684.591-3.013 1.842-3.641 3.428C3 6.449 3 7.684 3 10.154v2.122c0 2.558 0 3.838.706 4.726q.306.383.713.671c.76.536 1.79.64 3.581.66"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M3 10a2.78 2.78 0 0 1 2.778-2.778c.555 0 1.209.097 1.748-.047.48-.129.854-.503.982-.982.145-.54.048-1.194.048-1.749a2.78 2.78 0 0 1 2.777-2.777"/>
+  </symbol>
+  <symbol id="github-icon" viewBox="0 0 19 19">
+    <path fill="#08060d" fill-rule="evenodd" d="M9.356 1.85C5.05 1.85 1.57 5.356 1.57 9.694a7.84 7.84 0 0 0 5.324 7.44c.387.079.528-.168.528-.376 0-.182-.013-.805-.013-1.454-2.165.467-2.616-.935-2.616-.935-.349-.91-.864-1.143-.864-1.143-.71-.48.051-.48.051-.48.787.051 1.2.805 1.2.805.695 1.194 1.817.857 2.268.649.064-.507.27-.857.49-1.052-1.728-.182-3.545-.857-3.545-3.87 0-.857.31-1.558.8-2.104-.078-.195-.349-1 .077-2.078 0 0 .657-.208 2.14.805a7.5 7.5 0 0 1 1.946-.26c.657 0 1.328.092 1.946.26 1.483-1.013 2.14-.805 2.14-.805.426 1.078.155 1.883.078 2.078.502.546.799 1.247.799 2.104 0 3.013-1.818 3.675-3.558 3.87.284.247.528.714.528 1.454 0 1.052-.012 1.896-.012 2.156 0 .208.142.455.528.377a7.84 7.84 0 0 0 5.324-7.441c.013-4.338-3.48-7.844-7.773-7.844" clip-rule="evenodd"/>
+  </symbol>
+  <symbol id="social-icon" viewBox="0 0 20 20">
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M12.5 6.667a4.167 4.167 0 1 0-8.334 0 4.167 4.167 0 0 0 8.334 0"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M2.5 16.667a5.833 5.833 0 0 1 8.75-5.053m3.837.474.513 1.035c.07.144.257.282.414.309l.93.155c.596.1.736.536.307.965l-.723.73a.64.64 0 0 0-.152.531l.207.903c.164.715-.213.991-.84.618l-.872-.52a.63.63 0 0 0-.577 0l-.872.52c-.624.373-1.003.094-.84-.618l.207-.903a.64.64 0 0 0-.152-.532l-.723-.729c-.426-.43-.289-.864.306-.964l.93-.156a.64.64 0 0 0 .412-.31l.513-1.034c.28-.562.735-.562 1.012 0"/>
+  </symbol>
+  <symbol id="x-icon" viewBox="0 0 19 19">
+    <path fill="#08060d" fill-rule="evenodd" d="M1.893 1.98c.052.072 1.245 1.769 2.653 3.77l2.892 4.114c.183.261.333.48.333.486s-.068.089-.152.183l-.522.593-.765.867-3.597 4.087c-.375.426-.734.834-.798.905a1 1 0 0 0-.118.148c0 .01.236.017.664.017h.663l.729-.83c.4-.457.796-.906.879-.999a692 692 0 0 0 1.794-2.038c.034-.037.301-.34.594-.675l.551-.624.345-.392a7 7 0 0 1 .34-.374c.006 0 .93 1.306 2.052 2.903l2.084 2.965.045.063h2.275c1.87 0 2.273-.003 2.266-.021-.008-.02-1.098-1.572-3.894-5.547-2.013-2.862-2.28-3.246-2.273-3.266.008-.019.282-.332 2.085-2.38l2-2.274 1.567-1.782c.022-.028-.016-.03-.65-.03h-.674l-.3.342a871 871 0 0 1-1.782 2.025c-.067.075-.405.458-.75.852a100 100 0 0 1-.803.91c-.148.172-.299.344-.99 1.127-.304.343-.32.358-.345.327-.015-.019-.904-1.282-1.976-2.808L6.365 1.85H1.8zm1.782.91 8.078 11.294c.772 1.08 1.413 1.973 1.425 1.984.016.017.241.02 1.05.017l1.03-.004-2.694-3.766L7.796 5.75 5.722 2.852l-1.039-.004-1.039-.004z" clip-rule="evenodd"/>
+  </symbol>
+</svg>
+</file>
+
+<file path="README.md">
+# Vue 3 + TypeScript + Vite
+
+This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+
+Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+</file>
+
+<file path="src-tauri/.gitignore">
+# Generated by Cargo
+# will have compiled files and executables
+/target/
+/gen/schemas
+</file>
+
+<file path="src-tauri/build.rs">
+fn main() {
+  tauri_build::build()
+}
+</file>
+
+<file path="src-tauri/capabilities/default.json">
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "enables the default permissions",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "fs:default",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        { "path": "**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read",
+      "allow": [
+        { "path": "**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        { "path": "**" }
+      ]
+    },
+    "dialog:default",
+    "dialog:allow-open"
+  ]
+}
+</file>
+
+<file path="src-tauri/Cargo.toml">
+[package]
+name = "app"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+license = ""
+repository = ""
+edition = "2021"
+rust-version = "1.77.2"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.2", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.11.2", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+</file>
+
+<file path="src-tauri/src/lib.rs">
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+</file>
+
+<file path="src-tauri/src/main.rs">
+// Prevents additional console window on Windows in release, DO NOT REMOVE!!
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+  app_lib::run();
+}
+</file>
+
+<file path="src-tauri/tauri.conf.json">
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "SyncDeck",
+  "version": "0.1.0",
+  "identifier": "com.syncedeck.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "SyncDeck",
+        "width": 420,
+        "height": 720,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
+</file>
+
+<file path="src/App.vue">
+<template>
+  <AppLayout />
+</template>
+
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import { useCardStore } from '@/stores/card'
+import AppLayout from '@/components/layout/AppLayout.vue'
+
+const cardStore = useCardStore()
+
+onMounted(() => {
+  // === 硬编码示例卡片，用于 Phase 1 开发调试 ===
+  cardStore.loadCards([
+    {
+      id: 'demo-1',
+      noteId: 'local:demo/obsidian-workflow.md',
+      question: 'Obsidian 的双向链接和标签面板如何配合建立知识图谱？',
+      answer:
+        '双向链接通过 [[]] 语法建立笔记之间的显式连接，标签面板（#tag）则提供隐式聚合。两者配合：链接构建微观路径，标签构建宏观分类，图谱视图可视化全局关系。',
+      highlightSnippet: '链接构建微观路径，标签构建宏观分类',
+      fsrsState: {
+        stability: 5,
+        difficulty: 0.3,
+        due: Date.now(),
+        reps: 2,
+        state: 'review',
+      },
+      createdAt: Date.now() - 86400000 * 2,
+    },
+    {
+      id: 'demo-2',
+      noteId: 'local:demo/typescript-generics.md',
+      question: 'TypeScript 中泛型约束（extends）与条件类型的区别是什么？',
+      answer:
+        '泛型约束（T extends U）限制 T 必须是 U 的子类型。条件类型（T extends U ? X : Y）则是根据类型关系进行分支选择，常用于类型工具如 Exclude、Extract 等。',
+      fsrsState: {
+        stability: 3,
+        difficulty: 0.5,
+        due: Date.now(),
+        reps: 1,
+        state: 'learning',
+      },
+      createdAt: Date.now() - 86400000,
+    },
+    {
+      id: 'demo-3',
+      noteId: 'local:demo/vue3-composition-api.md',
+      question: 'Vue 3 Composition API 中 ref 和 reactive 各适用于什么场景？',
+      answer:
+        'ref 适用于基本类型和需要重新赋值的场景（内部通过 .value 访问）。reactive 适用于对象/数组，提供深度响应式但不可整体替换。简单值用 ref，复杂状态对象用 reactive。',
+      fsrsState: {
+        stability: 2,
+        difficulty: 0.4,
+        due: Date.now(),
+        reps: 0,
+        state: 'new',
+      },
+      createdAt: Date.now() - 86400000,
+    },
+    {
+      id: 'demo-4',
+      noteId: 'local:demo/fsrs-algorithm.md',
+      question: 'FSRS 算法中 stability 和 difficulty 两个参数分别控制什么？',
+      answer:
+        'Stability（稳定性）控制记忆的衰减速度，值越大下次复习间隔越长。Difficulty（难度）反映卡片对用户的内在难度，影响 stability 的增长速率。两者共同决定下一次复习的最优时间点。',
+      fsrsState: {
+        stability: 1,
+        difficulty: 0.6,
+        due: Date.now(),
+        reps: 0,
+        state: 'new',
+      },
+      createdAt: Date.now() - 86400000 * 3,
+    },
+    {
+      id: 'demo-5',
+      noteId: 'local:demo/git-internals.md',
+      question: 'Git 的 blob、tree、commit 三个对象分别存储什么信息？',
+      answer:
+        'blob 存储文件内容（不含文件名），tree 存储目录结构和文件名→blob 的映射，commit 存储一次提交的快照（tree 引用、作者、时间、父 commit）。三者构成 Git 的 DAG 数据模型。',
+      fsrsState: {
+        stability: 8,
+        difficulty: 0.2,
+        due: Date.now(),
+        reps: 5,
+        state: 'review',
+      },
+      createdAt: Date.now() - 86400000 * 7,
+    },
+  ])
+})
+</script>
+</file>
+
+<file path="src/components/card/CardItem.vue">
+<template>
+  <div
+    class="card-item"
+    :class="{
+      'card-item--swiping': isSwiping,
+      'card-item--flipped': isFlipped,
+      'card-item--swipe-left': swipeOut === 'left',
+      'card-item--swipe-right': swipeOut === 'right',
+    }"
+    :style="cardStyle"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
+    @pointerleave="onPointerLeave"
+  >
+    <!-- 正面：问题 -->
+    <div class="card-face card-face--front" @dblclick="flip">
+      <div class="card-content">
+        <div class="card-label">Q</div>
+        <div class="card-question">{{ card.question }}</div>
+        <div class="card-hint">双击查看答案 / 滑动评分</div>
+      </div>
+    </div>
+
+    <!-- 背面：答案 + 评分按钮 -->
+    <div class="card-face card-face--back" @dblclick="flip">
+      <div class="card-content">
+        <div class="card-label">A</div>
+        <div class="card-answer">{{ card.answer }}</div>
+        <div v-if="card.highlightSnippet" class="card-highlight">
+          {{ card.highlightSnippet }}
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="btn-rating btn-rating--1" @click="rate(1)">完全忘了</button>
+        <button class="btn-rating btn-rating--2" @click="rate(2)">记得一点</button>
+        <button class="btn-rating btn-rating--3" @click="rate(3)">基本记得</button>
+        <button class="btn-rating btn-rating--4" @click="rate(4)">大部分记得</button>
+        <button class="btn-rating btn-rating--5" @click="rate(5)">完全掌握</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import type { Card, ReviewRating, SwipeDirection } from '@/types'
+
+const props = defineProps<{
+  card: Card
+  /** 当前卡片在栈中的位置（0 = 最顶层） */
+  stackIndex: number
+}>()
+
+const emit = defineEmits<{
+  (e: 'swipe', direction: SwipeDirection, rating: ReviewRating): void
+  (e: 'flip'): void
+}>()
+
+// ===== 手势状态 =====
+const isFlipped = ref(false)
+const isSwiping = ref(false)
+const swipeOut = ref<SwipeDirection | null>(null)
+
+const translateX = ref(0)
+const translateY = ref(0)
+const rotate = ref(0)
+
+const startX = ref(0)
+const startY = ref(0)
+const currentX = ref(0)
+const currentY = ref(0)
+
+const SWIPE_THRESHOLD = 80
+
+// ===== 3D 变换 =====
+const cardStyle = computed(() => {
+  if (swipeOut.value) {
+    // 飞走动画
+    const xDir = swipeOut.value === 'right' ? 1 : -1
+    return {
+      transform: `translate3d(${xDir * 800}px, ${translateY.value}px, 0) rotate(${xDir * 30}deg)`,
+      opacity: 0,
+      transition: 'all 400ms cubic-bezier(0.25, 0.8, 0.25, 1)',
+      zIndex: 100,
+    }
+  }
+
+  if (isSwiping.value) {
+    return {
+      transform: `translate3d(${translateX.value}px, ${translateY.value}px, 0) rotate(${rotate.value}deg)`,
+      transition: 'none',
+      cursor: 'grabbing',
+      zIndex: 100,
+    }
+  }
+
+  // 堆叠感：逐层偏移 + 旋转 + 亮度衰减
+  const yOffset = props.stackIndex * 16
+  const scale = 1 - props.stackIndex * 0.06
+  // 交替旋转模拟真实牌堆
+  const tilt = props.stackIndex % 2 === 0 ? props.stackIndex * 2 : props.stackIndex * -2
+  const brightness = 1 - props.stackIndex * 0.15
+
+  return {
+    transform: props.stackIndex > 0
+      ? `translateY(${-yOffset}px) scale(${scale}) rotate(${tilt}deg)`
+      : 'translate3d(0, 0, 0)',
+    filter: props.stackIndex > 0 ? `brightness(${brightness})` : 'none',
+    transition: 'all 350ms cubic-bezier(0.25, 0.8, 0.25, 1)',
+    cursor: 'grab',
+    zIndex: 10 - props.stackIndex,
+  }
+})
+
+// ===== 手势处理 =====
+
+function onPointerDown(e: PointerEvent) {
+  if (props.stackIndex > 0) return // 只有顶层卡片可交互
+  if (e.pointerType === 'mouse') {
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }
+  isSwiping.value = true
+  startX.value = e.clientX
+  startY.value = e.clientY
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!isSwiping.value) return
+  currentX.value = e.clientX
+  currentY.value = e.clientY
+  translateX.value = currentX.value - startX.value
+  translateY.value = currentY.value - startY.value
+  rotate.value = translateX.value * 0.05
+}
+
+function onPointerUp(_e: PointerEvent) {
+  if (!isSwiping.value) return
+  isSwiping.value = false
+
+  if (Math.abs(translateX.value) > SWIPE_THRESHOLD) {
+    const direction: SwipeDirection = translateX.value > 0 ? 'right' : 'left'
+    // 根据 X 位置映射评分
+    const absX = Math.abs(translateX.value)
+    const rating = absX > 300 ? (translateX.value > 0 ? 5 : 1)
+      : absX > 200 ? (translateX.value > 0 ? 4 : 2)
+      : translateX.value > 0 ? 3 : 2
+
+    swipeOut.value = direction
+    setTimeout(() => {
+      emit('swipe', direction, rating as ReviewRating)
+    }, 400)
+  } else {
+    // 回弹
+    translateX.value = 0
+    translateY.value = 0
+    rotate.value = 0
+  }
+}
+
+function onPointerLeave(e: PointerEvent) {
+  if (isSwiping.value && e.pointerType !== 'mouse') {
+    onPointerUp(e)
+  }
+}
+
+// ===== 方法 =====
+
+function flip() {
+  if (isSwiping.value) return
+  isFlipped.value = !isFlipped.value
+  emit('flip')
+}
+
+function rate(rating: ReviewRating) {
+  const direction: SwipeDirection = rating >= 3 ? 'right' : 'left'
+  swipeOut.value = direction
+  setTimeout(() => {
+    emit('swipe', direction, rating)
+  }, 400)
+}
+
+// ===== mount 动画 =====
+onMounted(() => {
+  // 卡片入场动画由 CardStack 的 TransitionGroup 处理
+})
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.card-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  perspective: 800px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.card-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: @radius-lg;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.card-face--front {
+  background: @color-bg-card-front;
+  border: 1px solid @color-border;
+}
+
+.card-face--back {
+  background: @color-bg-card-back;
+  border: 1px solid @color-border;
+  transform: rotateY(180deg);
+}
+
+.card-item--flipped {
+  .card-face--front { transform: rotateY(180deg); }
+  .card-face--back  { transform: rotateY(0deg); }
+  .card-face {
+    transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+.card-content {
+  flex: 1;
+  padding: @space-xl;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: @space-lg;
+}
+
+.card-label {
+  width: 40px;
+  height: 40px;
+  border-radius: @radius-full;
+  background: @color-accent;
+  color: @color-text-accent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: @font-size-lg;
+  font-weight: 700;
+}
+
+.card-question {
+  font-size: @font-size-lg;
+  line-height: 1.6;
+  color: @color-text-primary;
+  max-width: 320px;
+}
+
+.card-answer {
+  font-size: @font-size-base;
+  line-height: 1.6;
+  color: @color-text-secondary;
+  max-width: 320px;
+}
+
+.card-highlight {
+  margin-top: @space-md;
+  padding: @space-md;
+  background: rgba(108, 92, 231, 0.1);
+  border-left: 3px solid @color-accent;
+  border-radius: 0 @radius-sm @radius-sm 0;
+  font-size: @font-size-sm;
+  color: @color-text-secondary;
+  text-align: left;
+  max-width: 320px;
+}
+
+.card-hint {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+}
+
+// ===== 评分按钮 =====
+.card-actions {
+  display: flex;
+  gap: @space-sm;
+  padding: @space-md @space-lg @space-lg;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.btn-rating {
+  padding: @space-sm @space-md;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  background: @color-surface;
+  color: @color-text-secondary;
+  transition: all @transition-fast;
+
+  &:hover {
+    background: @color-border-hover;
+    color: @color-text-primary;
+  }
+}
+
+.btn-rating--1 { &:hover { background: #e17055; color: #fff; } }
+.btn-rating--2 { &:hover { background: #e1a055; color: #fff; } }
+.btn-rating--3 { &:hover { background: #fdcb6e; color: #333; } }
+.btn-rating--4 { &:hover { background: #55a3e1; color: #fff; } }
+.btn-rating--5 { &:hover { background: #00cec9; color: #fff; } }
+</style>
+</file>
+
+<file path="src/components/card/CardStack.vue">
+<template>
+  <div class="card-stack" @dblclick="handleFlip">
+    <!-- 空状态 -->
+    <div v-if="cards.length === 0" class="card-stack__empty">
+      <div class="empty-icon">📇</div>
+      <p class="empty-title">暂无复习卡片</p>
+      <p class="empty-desc">导入 Markdown 笔记仓库或文件夹<br />SyncDeck 将自动生成复习卡片</p>
+    </div>
+
+    <!-- 卡片栈 -->
+    <TransitionGroup v-else name="card" tag="div" class="card-stack__container">
+      <!-- 牌堆底座（静态装饰） -->
+      <div
+        v-for="n in deckBaseCount"
+        :key="'deck-' + n"
+        class="deck-plate"
+        :style="deckPlateStyle(n)"
+      />
+      <CardItem
+        v-for="(card, index) in visibleCards"
+        :key="card.id"
+        :card="card"
+        :stack-index="index"
+        @swipe="handleSwipe"
+        @flip="handleFlip"
+      />
+    </TransitionGroup>
+
+    <!-- 进度 -->
+    <div v-if="cards.length > 0" class="card-stack__progress">
+      <div class="progress-bar">
+        <div class="progress-fill" :style="{ width: progressPercent + '%' }" />
+      </div>
+      <span class="progress-text">{{ progressText }}</span>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useCardStore } from '@/stores/card'
+import CardItem from './CardItem.vue'
+import type { SwipeDirection, ReviewRating } from '@/types'
+
+const cardStore = useCardStore()
+const { visibleCards, cards, currentCard, remaining, reviewedToday } =
+  storeToRefs(cardStore)
+
+const progressPercent = computed(() => {
+  const total = reviewedToday.value + remaining.value
+  if (total === 0) return 0
+  return Math.round((reviewedToday.value / total) * 100)
+})
+
+const progressText = computed(() => {
+  return `今日 ${reviewedToday.value} / 剩余 ${remaining.value}`
+})
+
+/** 可见卡片背后显示几张"虚卡片"来体现堆叠厚度（最多 5 张，懒渲染） */
+const deckBaseCount = computed(() =>
+  Math.min(Math.max(cards.value.length - visibleCards.value.length, 0), 5)
+)
+
+function deckPlateStyle(n: number) {
+  const depth = visibleCards.value.length + n - 1
+  const offset = depth * 16
+  const scale = 1 - depth * 0.06
+  const tilt = (depth + 1) % 2 === 0 ? depth * 2 : depth * -2
+  const brightness = 1 - depth * 0.15
+  return {
+    transform: `translateY(${-offset}px) scale(${scale}) rotate(${tilt}deg)`,
+    filter: `brightness(${Math.max(0.1, brightness)})`,
+    zIndex: 10 - visibleCards.value.length - n,
+  }
+}
+
+function handleSwipe(direction: SwipeDirection, rating: ReviewRating) {
+  if (!currentCard.value) return
+
+  // 乐观更新：立即切卡
+  cardStore.swipeCard(direction)
+
+  // 后台写入
+  cardStore.commitReview({
+    cardId: currentCard.value.id,
+    rating,
+    direction,
+    timestamp: Date.now(),
+  })
+}
+
+function handleFlip() {
+  // 双击翻转时不需要额外的 store 操作，CardItem 自行管理翻转状态
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.card-stack {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-stack__container {
+  position: relative;
+  width: 360px;
+  height: 480px;
+  max-width: calc(100% - @space-xl * 2);
+  max-height: 70vh;
+}
+
+// ===== 牌堆底座 =====
+.deck-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: @radius-lg;
+  border: 1px solid @color-border;
+  background: @color-bg-card;
+  pointer-events: none;
+  transition: all 350ms cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+// ===== 卡片进出动画 =====
+.card-enter-active {
+  transition: all 300ms ease;
+  position: absolute;
+}
+
+.card-leave-active {
+  position: absolute;
+}
+
+.card-enter-from {
+  opacity: 0;
+  transform: translateY(30px) scale(0.95);
+}
+
+.card-leave-to {
+  // 该阶段由 CardItem 自行处理飞走动画
+  opacity: 0;
+}
+
+.card-move {
+  transition: transform 250ms ease;
+}
+
+// ===== 空状态 =====
+.card-stack__empty {
+  text-align: center;
+  color: @color-text-muted;
+}
+
+.empty-icon {
+  font-size: 48px;
+  margin-bottom: @space-md;
+}
+
+.empty-title {
+  font-size: @font-size-lg;
+  color: @color-text-secondary;
+  margin-bottom: @space-sm;
+}
+
+.empty-desc {
+  font-size: @font-size-sm;
+  line-height: 1.6;
+}
+
+// ===== 进度条 =====
+.card-stack__progress {
+  position: absolute;
+  bottom: @space-xl;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: @space-sm;
+  min-width: 200px;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 4px;
+  background: @color-surface;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: @color-accent;
+  border-radius: 2px;
+  transition: width 300ms ease;
+}
+
+.progress-text {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+}
+</style>
+</file>
+
+<file path="src/components/layout/AppLayout.vue">
+<template>
+  <div class="app-layout">
+    <!-- 顶部栏：仅复习页显示 -->
+    <header class="app-header" v-if="route.name === 'review'">
+      <h1 class="app-title">SyncDeck</h1>
+      <span class="header-badge">复习</span>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="app-main">
+      <router-view />
+    </main>
+
+    <!-- 底部栏：复习页是滑动按钮，其他页是 hidden -->
+    <footer class="app-footer" v-if="route.name === 'review' && cardStore.currentCard">
+      <button class="btn-action btn-action--left" @click="swipeLeft">
+        ✕
+      </button>
+      <span class="footer-hint">← 不记得 &nbsp;|&nbsp; 记得 →</span>
+      <button class="btn-action btn-action--right" @click="swipeRight">
+        ✓
+      </button>
+    </footer>
+
+    <!-- 底部 Tab 栏 -->
+    <nav class="tab-bar">
+      <router-link to="/" class="tab-item" :class="{ active: route.name === 'review' }">
+        <span class="tab-icon">📇</span>
+        <span class="tab-label">复习</span>
+      </router-link>
+      <router-link to="/notes" class="tab-item" :class="{ active: route.name === 'notes' || route.name === 'note-detail' }">
+        <span class="tab-icon">📂</span>
+        <span class="tab-label">笔记</span>
+      </router-link>
+      <router-link to="/settings" class="tab-item" :class="{ active: route.name === 'settings' }">
+        <span class="tab-icon">⚙</span>
+        <span class="tab-label">设置</span>
+      </router-link>
+    </nav>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { useRoute } from 'vue-router'
+import { useCardStore } from '@/stores/card'
+
+const route = useRoute()
+const cardStore = useCardStore()
+
+function swipeLeft() {
+  if (cardStore.currentCard) {
+    cardStore.swipeCard('left')
+    cardStore.commitReview({
+      cardId: cardStore.currentCard.id,
+      rating: 1,
+      direction: 'left',
+      timestamp: Date.now(),
+    })
+  }
+}
+
+function swipeRight() {
+  if (cardStore.currentCard) {
+    cardStore.swipeCard('right')
+    cardStore.commitReview({
+      cardId: cardStore.currentCard.id,
+      rating: 4,
+      direction: 'right',
+      timestamp: Date.now(),
+    })
+  }
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.app-layout {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+// ===== Header =====
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-md @space-lg;
+  flex-shrink: 0;
+}
+
+.app-title {
+  font-size: @font-size-xl;
+  font-weight: 700;
+  background: linear-gradient(135deg, @color-accent, #a29bfe);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.header-badge {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding: 2px 10px;
+  background: @color-surface;
+  border-radius: @radius-full;
+}
+
+// ===== Main =====
+.app-main {
+  flex: 1;
+  overflow: hidden;
+}
+
+// ===== 复习页 Footer =====
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: @space-xl;
+  padding: 0 @space-lg @space-sm;
+  flex-shrink: 0;
+}
+
+.btn-action {
+  width: 52px;
+  height: 52px;
+  border-radius: @radius-full;
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all @transition-fast;
+}
+
+.btn-action--left {
+  background: @color-surface;
+  color: @color-danger;
+  &:hover {
+    background: @color-danger;
+    color: #fff;
+    transform: scale(1.05);
+  }
+}
+
+.btn-action--right {
+  background: @color-surface;
+  color: @color-success;
+  &:hover {
+    background: @color-success;
+    color: #fff;
+    transform: scale(1.05);
+  }
+}
+
+.footer-hint {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+}
+
+// ===== 底部 Tab 栏 =====
+.tab-bar {
+  display: flex;
+  border-top: 1px solid @color-border;
+  background: @color-bg;
+  flex-shrink: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: @space-sm 0;
+  text-decoration: none;
+  color: @color-text-muted;
+  transition: color @transition-fast;
+
+  &.active {
+    color: @color-accent;
+  }
+
+  .tab-icon {
+    font-size: 20px;
+  }
+
+  .tab-label {
+    font-size: 11px;
+    font-weight: 500;
+  }
+}
+</style>
+</file>
+
+<file path="src/components/notes/FileTree.vue">
+<template>
+  <div class="file-tree">
+    <TreeNode
+      v-for="node in tree"
+      :key="node.path"
+      :node="node"
+      :depth="0"
+      :active-id="activeId"
+      @select="$emit('select', $event)"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import TreeNode from './TreeNode.vue'
+import { buildFileTree } from '@/utils/tree'
+import type { NoteSource } from '@/types'
+
+const props = defineProps<{
+  notes: NoteSource[]
+  activeId?: string
+}>()
+
+defineEmits<{
+  (e: 'select', id: string): void
+}>()
+
+const tree = computed(() => buildFileTree(props.notes))
+</script>
+
+<style lang="less" scoped>
+.file-tree {
+  padding: 0;
+}
+</style>
+</file>
+
+<file path="src/components/notes/TreeNode.vue">
+<template>
+  <div class="tree-node">
+    <!-- 文件夹 -->
+    <div
+      v-if="node.isDirectory"
+      class="tree-folder"
+      :style="{ paddingLeft: depth * 16 + 8 + 'px' }"
+      @click="expanded = !expanded"
+    >
+      <span class="folder-arrow" :class="{ expanded }">▸</span>
+      <span class="folder-icon">{{ expanded ? '📂' : '📁' }}</span>
+      <span class="folder-name">{{ node.name }}</span>
+    </div>
+
+    <!-- 文件列表（文件夹展开时） -->
+    <template v-if="node.isDirectory && expanded">
+      <TreeNode
+        v-for="child in node.children"
+        :key="child.path"
+        :node="child"
+        :depth="depth + 1"
+        :active-id="activeId"
+        @select="$emit('select', $event)"
+      />
+    </template>
+
+    <!-- 文件 -->
+    <router-link
+      v-if="!node.isDirectory && node.note"
+      :to="`/notes/${encodeURIComponent(node.note.id)}`"
+      class="tree-file"
+      :class="{ active: activeId === node.note.id }"
+      :style="{ paddingLeft: depth * 16 + 24 + 'px' }"
+      @click="$emit('select', node.note!.id)"
+    >
+      <span class="file-icon">📄</span>
+      <span class="file-name">{{ node.name.replace('.md', '') }}</span>
+    </router-link>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { TreeNode as TreeNodeType } from '@/utils/tree'
+
+defineProps<{
+  node: TreeNodeType
+  depth: number
+  activeId?: string
+}>()
+
+defineEmits<{
+  (e: 'select', id: string): void
+}>()
+
+const expanded = ref(true) // 默认展开
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.tree-folder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  cursor: pointer;
+  border-radius: @radius-sm;
+  user-select: none;
+  transition: background @transition-fast;
+
+  &:hover { background: @color-surface; }
+}
+
+.folder-arrow {
+  font-size: 10px;
+  color: @color-text-muted;
+  width: 12px;
+  transition: transform 150ms ease;
+
+  &.expanded { transform: rotate(90deg); }
+}
+
+.folder-icon {
+  font-size: 13px;
+}
+
+.folder-name {
+  font-size: @font-size-sm;
+  color: @color-text-secondary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  cursor: pointer;
+  border-radius: @radius-sm;
+  text-decoration: none;
+  transition: background @transition-fast;
+
+  &:hover { background: @color-surface; }
+
+  &.active {
+    background: rgba(108, 92, 231, 0.12);
+    .file-name { color: @color-accent; }
+  }
+}
+
+.file-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.file-name {
+  font-size: @font-size-sm;
+  color: @color-text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>
+</file>
+
+<file path="src/components/settings/SettingsPanel.vue">
+<template>
+  <div class="settings-overlay" @click.self="$emit('close')">
+    <div class="settings-panel">
+      <div class="settings-header">
+        <h2>设置</h2>
+        <button class="btn-close" @click="$emit('close')">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <!-- GitHub -->
+        <section class="settings-section">
+          <h3>GitHub 仓库</h3>
+          <div class="form-group">
+            <label>Personal Access Token</label>
+            <input
+              v-model="localSettings.githubToken"
+              type="password"
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              @blur="save"
+            />
+          </div>
+        </section>
+
+        <!-- AI -->
+        <section class="settings-section">
+          <h3>AI 配置</h3>
+          <div class="form-group">
+            <label>API Base URL</label>
+            <input
+              v-model="localSettings.aiBaseUrl"
+              type="text"
+              placeholder="https://api.deepseek.com"
+              @blur="save"
+            />
+          </div>
+          <div class="form-group">
+            <label>API Key</label>
+            <input
+              v-model="localSettings.aiApiKey"
+              type="password"
+              placeholder="sk-xxxxxxxxxxxxxxxxxxxx"
+              @blur="save"
+            />
+          </div>
+          <div class="form-group">
+            <label>模型</label>
+            <input
+              v-model="localSettings.aiModel"
+              type="text"
+              placeholder="deepseek-chat"
+              @blur="save"
+            />
+          </div>
+        </section>
+
+        <!-- 复习设置 -->
+        <section class="settings-section">
+          <h3>复习设置</h3>
+          <div class="form-group">
+            <label>每日新卡片数</label>
+            <input
+              v-model.number="localSettings.dailyNewCards"
+              type="number"
+              min="5"
+              max="200"
+              @blur="save"
+            />
+          </div>
+        </section>
+
+        <!-- 仓库管理 -->
+        <section class="settings-section">
+          <h3>笔记仓库</h3>
+          <div v-if="localSettings.repos.length === 0" class="empty-hint">
+            暂无仓库，请在下方添加
+          </div>
+          <div v-for="(repo, idx) in localSettings.repos" :key="idx" class="repo-item">
+            <span class="repo-url">{{ repo.url }}</span>
+            <button class="btn-remove" @click="removeRepo(repo.url)">移除</button>
+          </div>
+          <div class="repo-add">
+            <input v-model="newRepo.url" placeholder="仓库 URL" />
+            <input v-model="newRepo.branch" placeholder="分支 (main)" />
+            <input v-model="newRepo.notePath" placeholder="笔记路径 (/)" />
+            <input v-model="newRepo.tagFilter" placeholder="标签 (#review)" />
+            <button class="btn-add" @click="addRepo">添加仓库</button>
+          </div>
+        </section>
+
+        <!-- 关于 -->
+        <section class="settings-section">
+          <p class="version">SyncDeck v0.1.0 — 本地优先 AI 抽认卡</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { useSettingsStore } from '@/stores/settings'
+import type { GitRepoConfig } from '@/types'
+
+defineEmits<{
+  (e: 'close'): void
+}>()
+
+const settingsStore = useSettingsStore()
+const localSettings = reactive({ ...settingsStore.settings })
+
+const newRepo = ref<Partial<GitRepoConfig>>({
+  branch: 'main',
+  notePath: '/',
+  tagFilter: '#review',
+})
+
+function save() {
+  settingsStore.updateSettings({ ...localSettings })
+}
+
+function addRepo() {
+  if (!newRepo.value.url) return
+  settingsStore.addRepo({
+    url: newRepo.value.url,
+    branch: newRepo.value.branch || 'main',
+    notePath: newRepo.value.notePath || '/',
+    tagFilter: newRepo.value.tagFilter || '#review',
+  })
+  localSettings.repos = [...settingsStore.settings.repos]
+  newRepo.value = { branch: 'main', notePath: '/', tagFilter: '#review' }
+}
+
+function removeRepo(url: string) {
+  settingsStore.removeRepo(url)
+  localSettings.repos = [...settingsStore.settings.repos]
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: @z-settings;
+}
+
+.settings-panel {
+  width: 380px;
+  max-width: calc(100% - @space-xl * 2);
+  max-height: 80vh;
+  background: @color-bg-card;
+  border: 1px solid @color-border;
+  border-radius: @radius-xl;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-md @space-lg;
+  border-bottom: 1px solid @color-border;
+
+  h2 {
+    font-size: @font-size-lg;
+    font-weight: 600;
+  }
+}
+
+.btn-close {
+  width: 28px;
+  height: 28px;
+  border-radius: @radius-full;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: @color-text-muted;
+  transition: all @transition-fast;
+
+  &:hover {
+    background: @color-surface;
+    color: @color-text-primary;
+  }
+}
+
+.settings-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: @space-md @space-lg @space-lg;
+}
+
+.settings-section {
+  margin-bottom: @space-lg;
+
+  h3 {
+    font-size: @font-size-sm;
+    font-weight: 600;
+    color: @color-text-secondary;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: @space-md;
+  }
+}
+
+.form-group {
+  margin-bottom: @space-md;
+
+  label {
+    display: block;
+    font-size: @font-size-xs;
+    color: @color-text-muted;
+    margin-bottom: @space-xs;
+  }
+
+  input {
+    width: 100%;
+    padding: @space-sm @space-md;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    color: @color-text-primary;
+    transition: border-color @transition-fast;
+
+    &:focus {
+      border-color: @color-accent;
+    }
+  }
+}
+
+.empty-hint {
+  font-size: @font-size-sm;
+  color: @color-text-muted;
+}
+
+.repo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-sm 0;
+  border-bottom: 1px solid @color-border;
+
+  .repo-url {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .btn-remove {
+    font-size: @font-size-xs;
+    color: @color-danger;
+    padding: @space-xs @space-sm;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.repo-add {
+  margin-top: @space-md;
+  display: flex;
+  flex-direction: column;
+  gap: @space-sm;
+
+  input {
+    width: 100%;
+    padding: @space-sm @space-md;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    color: @color-text-primary;
+
+    &:focus {
+      border-color: @color-accent;
+    }
+  }
+
+  .btn-add {
+    padding: @space-sm;
+    background: @color-accent;
+    color: #fff;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    font-weight: 600;
+    transition: background @transition-fast;
+
+    &:hover {
+      background: @color-accent-hover;
+    }
+  }
+}
+
+.version {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  text-align: center;
+}
+</style>
+</file>
+
+<file path="src/main.ts">
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import router from './router'
+import App from './App.vue'
+import './styles/global.less'
+
+const app = createApp(App)
+const pinia = createPinia()
+
+app.use(pinia)
+app.use(router)
+app.mount('#app')
+</file>
+
+<file path="src/router/index.ts">
+import { createRouter, createWebHashHistory } from 'vue-router'
+import ReviewView from '@/views/ReviewView.vue'
+import NotesView from '@/views/NotesView.vue'
+import NoteDetail from '@/views/NoteDetail.vue'
+import SettingsView from '@/views/SettingsView.vue'
+
+const routes = [
+  { path: '/', name: 'review', component: ReviewView },
+  { path: '/notes', name: 'notes', component: NotesView },
+  { path: '/notes/:id', name: 'note-detail', component: NoteDetail },
+  { path: '/settings', name: 'settings', component: SettingsView },
+]
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes,
+})
+
+export default router
+</file>
+
+<file path="src/services/ai.ts">
+import type { AIJudgeResult, AIGenerateResult } from '@/types'
+
+interface AIConfig {
+  apiKey: string
+  baseUrl: string
+  model: string
+}
+
+/**
+ * AI 服务 —— 纯前端直调大模型 API
+ *
+ * Phase 3 实现，Phase 1/2 使用占位实现和硬编码数据。
+ */
+
+// ===== 通用 API 调用 =====
+
+async function callAI(
+  config: AIConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  retries = 2
+): Promise<string> {
+  let lastError: Error | null = null
+
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const response = await fetch(`${config.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 2000,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`AI API Error: ${response.status} ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      return data.choices?.[0]?.message?.content || ''
+    } catch (e) {
+      lastError = e as Error
+      if (i < retries) {
+        // 指数退避
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)))
+      }
+    }
+  }
+
+  throw lastError || new Error('AI API call failed after retries')
+}
+
+// ===== JSON 正则兜底 =====
+
+function extractJSON(text: string): any {
+  // 尝试直接解析
+  try {
+    return JSON.parse(text)
+  } catch {
+    // fallthrough
+  }
+
+  // 尝试从 markdown 代码块中提取
+  const codeBlock = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/)
+  if (codeBlock) {
+    try {
+      return JSON.parse(codeBlock[1].trim())
+    } catch {
+      // fallthrough
+    }
+  }
+
+  // 尝试找到第一个 { 和最后一个 }
+  const braces = text.match(/\{[\s\S]*\}/)
+  if (braces) {
+    try {
+      return JSON.parse(braces[0])
+    } catch {
+      // fallthrough
+    }
+  }
+
+  throw new Error('Failed to extract JSON from AI response')
+}
+
+// ===== 判分 =====
+
+const JUDGE_SYSTEM_PROMPT = `你是一个严格的复习评分助手。根据用户的答案与标准答案的匹配程度，给出 1-5 分的评分。
+
+评分标准：
+- 1 分：完全错误或未作答
+- 2 分：只有少部分相关
+- 3 分：基本正确但遗漏关键点
+- 4 分：大部分正确
+- 5 分：完全正确，覆盖所有关键点
+
+你必须只返回 JSON，格式如下：
+{"score": 3, "feedback": "答案抓住了核心概念但遗漏了 XX 细节", "matchedPoints": ["关键点1"]}`
+
+export async function judgeAnswer(
+  config: AIConfig,
+  question: string,
+  userAnswer: string,
+  referenceAnswer: string
+): Promise<AIJudgeResult> {
+  const userPrompt = `问题：${question}\n\n参考答案：${referenceAnswer}\n\n用户答案：${userAnswer}`
+
+  const raw = await callAI(config, JUDGE_SYSTEM_PROMPT, userPrompt)
+  const parsed = extractJSON(raw)
+
+  return {
+    score: Math.max(1, Math.min(5, Math.round(parsed.score || 3))) as 1 | 2 | 3 | 4 | 5,
+    feedback: parsed.feedback || '评分完成',
+    matchedPoints: Array.isArray(parsed.matchedPoints) ? parsed.matchedPoints : [],
+  }
+}
+
+// ===== 出题 =====
+
+const GENERATE_SYSTEM_PROMPT = `你是一个优秀的出题助手。阅读以下笔记内容，生成一道用于复习的简答题。
+
+要求：
+- 题目应该考察对核心概念的理解，而非死记硬背
+- 答案应该简洁、包含关键信息
+- 标注出原文中支撑答案的关键句子（用于后续高亮）
+
+你必须只返回 JSON，格式如下：
+{"question": "问题文本", "answer": "答案文本", "keySentences": ["原文中的关键句1", "原文中的关键句2"]}`
+
+export async function generateQuestion(
+  config: AIConfig,
+  noteContent: string
+): Promise<AIGenerateResult> {
+  const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent)
+  const parsed = extractJSON(raw)
+
+  return {
+    question: parsed.question || '请概括这段笔记的核心内容',
+    answer: parsed.answer || noteContent.slice(0, 200),
+    keySentences: Array.isArray(parsed.keySentences) ? parsed.keySentences : [],
+  }
+}
+</file>
+
+<file path="src/services/fsrs.ts">
+import type { Card, FSRSState, ReviewRating } from '@/types'
+
+/**
+ * FSRS 简易调度器
+ *
+ * 当前阶段仅实现状态占位和评分 → 下次复习时间的计算。
+ * 未来引入 fsrs.js 后替换具体计算方法。
+ */
+
+interface FSRSParams {
+  /** 请求保留率（默认 0.9 = 希望 90% 概率记住） */
+  requestRetention: number
+  /** 最大间隔（天） */
+  maximumInterval: number
+  /** 初始稳定性 */
+  initialStability: number
+}
+
+const DEFAULT_PARAMS: FSRSParams = {
+  requestRetention: 0.9,
+  maximumInterval: 36500,
+  initialStability: 1,
+}
+
+export function createFSRSScheduler(params: Partial<FSRSParams> = {}) {
+  const p = { ...DEFAULT_PARAMS, ...params }
+
+  /**
+   * 基于评分计算下一次复习信息
+   *
+   * 1-5 分映射：
+   *   1 = 完全忘记  → stability 重置，状态进入 relearning
+   *   2 = 记得部分  → stability * 0.5
+   *   3 = 记得一般  → stability * 1.2
+   *   4 = 记得大部分 → stability * 1.8
+   *   5 = 完全掌握  → stability * 2.5
+   */
+  function schedule(card: Card, rating: ReviewRating): Card {
+    const now = Date.now()
+    const state = card.fsrsState
+
+    const factorMap: Record<ReviewRating, number> = {
+      1: 0.3,
+      2: 0.6,
+      3: 1.2,
+      4: 1.8,
+      5: 2.5,
+    }
+
+    const factor = factorMap[rating]
+    let newStability: number
+    let newState: FSRSState['state']
+    let intervalDays: number
+
+    if (rating <= 1) {
+      // 完全忘记：重置
+      newStability = p.initialStability * 0.5
+      newState = 'relearning'
+      intervalDays = 0.05 // ~1 小时后重新出现
+    } else if (rating === 2) {
+      newStability = Math.max(state.stability * factor, 0.1)
+      newState = 'learning'
+      intervalDays = Math.min(1, newStability)
+    } else {
+      newStability = Math.min(
+        state.stability * factor,
+        p.maximumInterval
+      )
+      newState = state.state === 'new' ? 'learning' : 'review'
+      intervalDays = newStability * (1 / p.requestRetention)
+    }
+
+    const due = now + intervalDays * 24 * 60 * 60 * 1000
+
+    const updated: Card = {
+      ...card,
+      fsrsState: {
+        stability: newStability,
+        difficulty: Math.max(
+          0,
+          Math.min(1, state.difficulty + (3 - rating) * 0.1)
+        ),
+        due,
+        reps: state.reps + 1,
+        state: newState,
+        lastReview: now,
+      },
+    }
+
+    return updated
+  }
+
+  /**
+   * 初始化新卡片的 FSRS 状态
+   */
+  function initFSRSState(): FSRSState {
+    return {
+      stability: p.initialStability,
+      difficulty: 0.3,
+      due: Date.now(),
+      reps: 0,
+      state: 'new',
+    }
+  }
+
+  return { schedule, initFSRSState }
+}
+</file>
+
+<file path="src/services/git.ts">
+/**
+ * Git 服务 —— 基于 isomorphic-git 的前端 Git 引擎
+ *
+ * Phase 1 仅提供占位实现，后续逐步接入实际仓库操作。
+ */
+
+import type { NoteSource } from '@/types'
+
+export interface CloneOptions {
+  url: string
+  token: string
+  branch: string
+}
+
+/**
+ * 克隆仓库到浏览器内存 / IndexedDB
+ *
+ * TODO: Phase 1 后续接入 isomorphic-git
+ */
+export async function cloneRepo(opts: CloneOptions): Promise<void> {
+  // TODO: 使用 isomorphic-git clone
+  // 目前占位：模拟克隆延迟
+  console.log('[Git] cloneRepo called with', opts.url)
+
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      console.log('[Git] clone complete (mock)')
+      resolve()
+    }, 500)
+  })
+}
+
+/**
+ * 从已克隆的仓库中读取 #review 标签的 Markdown 文件
+ *
+ * TODO: Phase 1 后续接入 isomorphic-git 读取文件列表
+ */
+export async function listMarkdownFiles(
+  _repoUrl: string,
+  _tagFilter: string
+): Promise<{ path: string; content: string }[]> {
+  // TODO: 实际从 IndexedDB 中读取仓库文件
+  console.log('[Git] listMarkdownFiles (mock)')
+  return []
+}
+
+/**
+ * 检查仓库是否有更新
+ *
+ * TODO: Phase 1 后续接入
+ */
+export async function checkForUpdates(_repoUrl: string): Promise<boolean> {
+  console.log('[Git] checkForUpdates (mock)')
+  return false
+}
+
+/**
+ * 增量拉取更新
+ *
+ * TODO: Phase 1 后续接入
+ */
+export async function pullUpdates(_repoUrl: string): Promise<NoteSource[]> {
+  console.log('[Git] pullUpdates (mock)')
+  return []
+}
+</file>
+
+<file path="src/services/local-fs.ts">
+import { open } from '@tauri-apps/plugin-dialog'
+import { readDir, readTextFile } from '@tauri-apps/plugin-fs'
+import { parseBatch } from './markdown'
+import { saveNotes } from './storage'
+import type { NoteSource } from '@/types'
+
+/**
+ * 打开系统文件夹选择对话框，返回路径或 null
+ */
+export async function selectFolder(): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: '选择笔记文件夹',
+  })
+  return selected as string | null
+}
+
+/**
+ * 递归扫描文件夹下所有 .md 文件
+ */
+export async function scanMarkdownFiles(
+  dirPath: string
+): Promise<{ path: string; content: string }[]> {
+  const results: { path: string; content: string }[] = []
+
+  async function walk(currentPath: string) {
+    const entries = await readDir(currentPath)
+    for (const entry of entries) {
+      const fullPath = `${currentPath}/${entry.name}`
+      if (entry.isDirectory && !entry.name.startsWith('.')) {
+        await walk(fullPath)
+      } else if (entry.isFile && entry.name.endsWith('.md')) {
+        try {
+          const content = await readTextFile(fullPath)
+          results.push({ path: fullPath, content })
+        } catch {
+          console.warn(`Failed to read: ${fullPath}`)
+        }
+      }
+    }
+  }
+
+  await walk(dirPath)
+  return results
+}
+
+/**
+ * 一键导入：选文件夹 → 扫描 .md → 解析 → 持久化
+ * 返回解析后的笔记列表
+ */
+export async function importFolder(): Promise<NoteSource[]> {
+  const dirPath = await selectFolder()
+  if (!dirPath) return []
+
+  const files = await scanMarkdownFiles(dirPath)
+  if (files.length === 0) return []
+
+  const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
+  await saveNotes(notes)
+  return notes
+}
+</file>
+
+<file path="src/services/markdown.ts">
+import MarkdownIt from 'markdown-it'
+import type { NoteSource } from '@/types'
+
+const md = new MarkdownIt({
+  html: true,
+  breaks: true,
+  linkify: true,
+})
+
+/**
+ * 解析 Markdown frontmatter（YAML 格式的 --- 块）
+ */
+function parseFrontmatter(content: string): {
+  frontmatter: Record<string, any>
+  body: string
+} {
+  const match = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/)
+  if (!match) return { frontmatter: {}, body: content }
+
+  const yaml = match[1]
+  const body = content.slice(match[0].length)
+  const frontmatter: Record<string, any> = {}
+
+  // 简易 YAML 解析（仅支持 key: value 格式）
+  for (const line of yaml.split('\n')) {
+    const kv = line.match(/^(\w[\w\s-]*):\s*(.+)$/)
+    if (kv) {
+      const key = kv[1].trim()
+      let value: any = kv[2].trim()
+      // 去掉引号
+      if ((value.startsWith('"') && value.endsWith('"')) ||
+          (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1)
+      }
+      // 数组： [a, b, c] 或 a, b, c
+      if (value.startsWith('[') && value.endsWith(']')) {
+        value = value.slice(1, -1).split(',').map((s: string) => s.trim())
+      }
+      frontmatter[key] = value
+    }
+  }
+  return { frontmatter, body }
+}
+
+/**
+ * HTML 渲染结果去除标签，返回纯文本
+ */
+export function stripHtml(html: string): string {
+  return html.replace(/<[^>]*>/g, '').trim()
+}
+
+/**
+ * 从 Markdown 字符串生成 NoteSource
+ */
+export function parseMarkdownNote(
+  raw: string,
+  filePath: string,
+  repoName?: string
+): NoteSource {
+  const { frontmatter, body } = parseFrontmatter(raw)
+  const html = md.render(body)
+  const plainText = stripHtml(html)
+  const fileName = filePath.split('/').pop() || filePath
+
+  return {
+    id: `${repoName || 'local'}:${filePath}`,
+    path: filePath,
+    fileName,
+    content: plainText,
+    frontmatter,
+    repoName,
+  }
+}
+
+/**
+ * 批量解析 Markdown 文本
+ */
+export function parseBatch(
+  files: { path: string; content: string; repoName?: string }[]
+): NoteSource[] {
+  return files.map((f) => parseMarkdownNote(f.content, f.path, f.repoName))
+}
+
+/**
+ * 渲染 Markdown 为 HTML（卡片背面用）
+ */
+export function renderMarkdown(content: string): string {
+  return md.render(content)
+}
+</file>
+
+<file path="src/services/storage.ts">
+import localForage from 'localforage'
+import type { Card, ReviewResult, NoteSource } from '@/types'
+
+// ===== 初始化存储实例 =====
+
+const cardStore = localForage.createInstance({ name: 'syncedeck-cards' })
+const noteStore = localForage.createInstance({ name: 'syncedeck-notes' })
+const reviewStore = localForage.createInstance({ name: 'syncedeck-reviews' })
+
+// ===== 卡片存储 =====
+
+export async function saveCards(cards: Card[]): Promise<void> {
+  for (const card of cards) {
+    await cardStore.setItem(card.id, card)
+  }
+}
+
+export async function loadAllCards(): Promise<Card[]> {
+  const cards: Card[] = []
+  await cardStore.iterate<Card, void>((value) => {
+    cards.push(value)
+  })
+  return cards.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+}
+
+export async function updateCard(card: Card): Promise<void> {
+  await cardStore.setItem(card.id, card)
+}
+
+export async function removeCard(id: string): Promise<void> {
+  await cardStore.removeItem(id)
+}
+
+// ===== 笔记源存储 =====
+
+export async function saveNotes(notes: NoteSource[]): Promise<void> {
+  for (const note of notes) {
+    await noteStore.setItem(note.id, note)
+  }
+}
+
+export async function loadAllNotes(): Promise<NoteSource[]> {
+  const notes: NoteSource[] = []
+  await noteStore.iterate<NoteSource, void>((value) => {
+    notes.push(value)
+  })
+  return notes
+}
+
+// ===== 复习记录存储 =====
+
+export async function saveReview(result: ReviewResult): Promise<void> {
+  const key = `${result.cardId}:${result.timestamp}`
+  await reviewStore.setItem(key, result)
+}
+
+export async function loadAllReviews(): Promise<ReviewResult[]> {
+  const reviews: ReviewResult[] = []
+  await reviewStore.iterate<ReviewResult, void>((value) => {
+    reviews.push(value)
+  })
+  return reviews.sort((a, b) => b.timestamp - a.timestamp)
+}
+
+// ===== 清除 =====
+
+export async function clearAll(): Promise<void> {
+  await cardStore.clear()
+  await noteStore.clear()
+  await reviewStore.clear()
+}
+</file>
+
+<file path="src/stores/card.ts">
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import type { Card, ReviewResult, SwipeDirection } from '@/types'
+import { createFSRSScheduler } from '@/services/fsrs'
+
+export const useCardStore = defineStore('card', () => {
+  // ===== 状态 =====
+  const cards = ref<Card[]>([])
+  const history = ref<ReviewResult[]>([])
+
+  // ===== 计算属性 =====
+  /** 当前可见的卡片（Top 4，懒加载渲染） */
+  const visibleCards = computed(() => cards.value.slice(0, 4))
+
+  /** 当前活跃卡片 */
+  const currentCard = computed<Card | null>(() =>
+    cards.value.length > 0 ? cards.value[0] : null
+  )
+
+  /** 剩余卡片数 */
+  const remaining = computed(() => cards.value.length)
+
+  /** 今日已复习数 */
+  const reviewedToday = computed(() => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const start = today.getTime()
+    return history.value.filter((r) => r.timestamp >= start).length
+  })
+
+  // ===== 动作 =====
+
+  /** 加载卡片队列 */
+  function loadCards(newCards: Card[]) {
+    cards.value = newCards.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+  }
+
+  /** 滑动卡片 */
+  function swipeCard(direction: SwipeDirection, result?: ReviewResult) {
+    if (cards.value.length === 0) return
+
+    const [swiped, ...rest] = cards.value
+    cards.value = rest
+
+    if (result) {
+      history.value.push(result)
+      // 如果卡片需要再次复习，根据 FSRS 计算下次复习时间后放回队列
+      if (direction === 'left') {
+        // 左滑 = 不知道，放回队列尾部较近位置
+        const fsrs = createFSRSScheduler()
+        const updated = fsrs.schedule(swiped, 1) // 最低评分
+        cards.value.push(updated)
+        cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+      }
+    }
+  }
+
+  /** 乐观更新：立即切卡，异步写入存储 */
+  async function commitReview(result: ReviewResult) {
+    const { saveReview } = await import('@/services/storage')
+    // 后台写入 IndexedDB（fire-and-forget）
+    saveReview(result).catch(console.error)
+  }
+
+  /** 重置队列（重新加载笔记源后调用） */
+  function reset() {
+    cards.value = []
+    history.value = []
+  }
+
+  return {
+    cards,
+    history,
+    visibleCards,
+    currentCard,
+    remaining,
+    reviewedToday,
+    loadCards,
+    swipeCard,
+    commitReview,
+    reset,
+  }
+})
+</file>
+
+<file path="src/stores/settings.ts">
+import { defineStore } from 'pinia'
+import { ref, watch } from 'vue'
+import type { UserSettings, GitRepoConfig } from '@/types'
+
+const STORAGE_KEY = 'syncedeck-settings'
+
+function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) return JSON.parse(raw)
+  } catch {
+    // corrupted data, reset
+  }
+  return {
+    githubToken: '',
+    repos: [],
+    aiApiKey: '',
+    aiBaseUrl: 'https://api.deepseek.com',
+    aiModel: 'deepseek-chat',
+    dailyNewCards: 20,
+    targetDate: undefined,
+  }
+}
+
+export const useSettingsStore = defineStore('settings', () => {
+  const settings = ref<UserSettings>(loadSettings())
+
+  // 持久化
+  watch(
+    settings,
+    (val) => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(val))
+    },
+    { deep: true }
+  )
+
+  function updateSettings(patch: Partial<UserSettings>) {
+    settings.value = { ...settings.value, ...patch }
+  }
+
+  function addRepo(repo: GitRepoConfig) {
+    settings.value.repos.push(repo)
+  }
+
+  function removeRepo(url: string) {
+    settings.value.repos = settings.value.repos.filter((r) => r.url !== url)
+  }
+
+  // 判断是否已完成基本配置
+  const isConfigured = () => {
+    return settings.value.githubToken.length > 0 || settings.value.aiApiKey.length > 0
+  }
+
+  return {
+    settings,
+    updateSettings,
+    addRepo,
+    removeRepo,
+    isConfigured,
+  }
+})
+</file>
+
+<file path="src/styles/global.less">
+@import './variables.less';
+@import './reset.less';
+
+// ===== Scrollbar (暗色主题) =====
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: @color-border;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: @color-border-hover;
+}
+
+// ===== Global utility classes =====
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+</file>
+
+<file path="src/styles/reset.less">
+// ===== Minimal CSS Reset =====
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: @font-family;
+  background: @color-bg;
+  color: @color-text-primary;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  border: none;
+  outline: none;
+  cursor: pointer;
+  background: none;
+  font-family: inherit;
+  color: inherit;
+}
+
+input, textarea {
+  font-family: inherit;
+  color: inherit;
+  border: none;
+  outline: none;
+  background: none;
+}
+
+// 禁止移动端滚动回弹
+body {
+  overscroll-behavior: none;
+}
+</file>
+
+<file path="src/styles/variables.less">
+// ===== SyncDeck Design Tokens =====
+
+// Colors —— 暗色主题（默认）
+@color-bg:            #0f0f0f;
+@color-bg-card:       #1a1a1a;
+@color-bg-card-front: #1e1e1e;
+@color-bg-card-back:  #181818;
+@color-surface:       #252525;
+@color-border:        #333333;
+@color-border-hover:  #555555;
+
+@color-text-primary:   #f0f0f0;
+@color-text-secondary: #a0a0a0;
+@color-text-muted:     #666666;
+@color-text-accent:    #ffffff;
+
+// Accent —— 品牌色
+@color-accent:         #6c5ce7;   // 紫色主色调
+@color-accent-hover:   #7d6ff0;
+@color-success:        #00cec9;   // 右滑·知道
+@color-danger:         #e17055;   // 左滑·不知道
+@color-warning:        #fdcb6e;
+
+// Typography
+@font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+@font-size-xs:   12px;
+@font-size-sm:   14px;
+@font-size-base: 16px;
+@font-size-lg:   20px;
+@font-size-xl:   24px;
+@font-size-xxl:  32px;
+
+// Spacing
+@space-xs:  4px;
+@space-sm:  8px;
+@space-md:  16px;
+@space-lg:  24px;
+@space-xl:  32px;
+@space-xxl: 48px;
+
+// Radius
+@radius-sm:  8px;
+@radius-md:  12px;
+@radius-lg:  16px;
+@radius-xl:  24px;
+@radius-full: 50%;
+
+// Shadow
+@shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4);
+@shadow-elevated: 0 8px 40px rgba(0, 0, 0, 0.6);
+
+// Transition
+@transition-fast:   150ms ease;
+@transition-normal: 250ms ease;
+@transition-slow:   400ms cubic-bezier(0.25, 0.8, 0.25, 1.2);
+
+// Z-index
+@z-card-stack: 1;
+@z-card-active: 10;
+@z-overlay: 100;
+@z-settings: 200;
+</file>
+
+<file path="src/types/index.ts">
+/** 笔记源文件 */
+export interface NoteSource {
+  id: string
+  path: string
+  fileName: string
+  content: string
+  frontmatter: Record<string, any>
+  /** 仓库名，用于区分不同 Git 仓库 */
+  repoName?: string
+  /** 文件最后修改时间 */
+  lastModified?: number
+}
+
+/** 一张复习卡片 */
+export interface Card {
+  id: string
+  /** 来源笔记 ID */
+  noteId: string
+  /** 卡片正面：问题 */
+  question: string
+  /** 卡片背面：答案提示 / 原文片段 */
+  answer: string
+  /** 原文在笔记中的高亮片段 */
+  highlightSnippet?: string
+  /** AI 生成的题目（可选，没有时 fallback 到手写字段） */
+  aiGenerated?: boolean
+  /** FSRS 状态 */
+  fsrsState: FSRSState
+  /** 用户第一次见到的时间 */
+  createdAt: number
+}
+
+/** FSRS 卡片状态 */
+export interface FSRSState {
+  /** 稳定性 */
+  stability: number
+  /** 难度 */
+  difficulty: number
+  /** 下次复习时间戳 */
+  due: number
+  /** 已复习次数 */
+  reps: number
+  /** 状态：新卡片 / 学习中 / 已掌握 */
+  state: 'new' | 'learning' | 'review' | 'relearning'
+  /** 上次复习时间 */
+  lastReview?: number
+}
+
+/** 复习评分 1-5 */
+export type ReviewRating = 1 | 2 | 3 | 4 | 5
+
+/** AI 判分返回 */
+export interface AIJudgeResult {
+  score: ReviewRating
+  feedback: string
+  /** 匹配到的关键点 */
+  matchedPoints: string[]
+}
+
+/** AI 出题返回 */
+export interface AIGenerateResult {
+  question: string
+  answer: string
+  /** 原文中的关键句子（用于高亮） */
+  keySentences: string[]
+}
+
+/** 用户设置 */
+export interface UserSettings {
+  /** GitHub Personal Access Token */
+  githubToken: string
+  /** 目标仓库列表 */
+  repos: GitRepoConfig[]
+  /** AI API Key */
+  aiApiKey: string
+  /** AI API Base URL */
+  aiBaseUrl: string
+  /** AI 模型名 */
+  aiModel: string
+  /** FSRS 每日目标新卡数 */
+  dailyNewCards: number
+  /** 目标掌握日期（考前冲刺模式，可选） */
+  targetDate?: string
+}
+
+/** Git 仓库配置 */
+export interface GitRepoConfig {
+  /** 仓库地址 */
+  url: string
+  /** 分支 */
+  branch: string
+  /** 笔记目录（仓库内路径） */
+  notePath: string
+  /** 过滤标签，如 #review */
+  tagFilter: string
+}
+
+/** 滑动方向 */
+export type SwipeDirection = 'left' | 'right'
+
+/** 卡片复习结果 */
+export interface ReviewResult {
+  cardId: string
+  rating: ReviewRating
+  direction: SwipeDirection
+  /** AI 评分的详细反馈 */
+  judgeResult?: AIJudgeResult
+  timestamp: number
+}
+</file>
+
+<file path="src/utils/tree.ts">
+import type { NoteSource } from '@/types'
+
+export interface TreeNode {
+  name: string
+  path: string
+  isDirectory: boolean
+  children: TreeNode[]
+  note?: NoteSource
+}
+
+/**
+ * 将扁平笔记列表转为嵌套树结构
+ *
+ * 输入:
+ *   { path: '前端/Vue3/响应式原理.md', ... }
+ *   { path: '前端/TypeScript/泛型.md', ... }
+ *
+ * 输出:
+ *   { name: '前端', isDirectory: true, children: [
+ *     { name: 'Vue3', isDirectory: true, children: [
+ *       { name: '响应式原理.md', note: {...} }
+ *     ]},
+ *     { name: 'TypeScript', isDirectory: true, children: [
+ *       { name: '泛型.md', note: {...} }
+ *     ]}
+ *   ]}
+ */
+export function buildFileTree(notes: NoteSource[]): TreeNode[] {
+  const root: Map<string, TreeNode> = new Map()
+
+  for (const note of notes) {
+    // 取路径中不含 repo 前缀的部分
+    const cleanPath = note.path.includes(':')
+      ? note.path.split(':').slice(1).join(':')
+      : note.path
+    const parts = cleanPath.split('/').filter(Boolean)
+
+    let currentMap = root
+    let currentPath = ''
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      currentPath = currentPath ? `${currentPath}/${part}` : part
+      const isLast = i === parts.length - 1
+
+      if (!currentMap.has(part)) {
+        currentMap.set(part, {
+          name: part,
+          path: currentPath,
+          isDirectory: !isLast,
+          children: [],
+          note: isLast ? note : undefined,
+        })
+      }
+
+      const node = currentMap.get(part)!
+
+      // 如果某次出现时是文件，下次变成了目录（同名 .md 和文件夹），升级为目录
+      if (!node.isDirectory && !isLast) {
+        node.isDirectory = true
+        node.note = undefined
+      }
+
+      if (isLast) {
+        node.note = note
+      }
+
+      currentMap = node.children as unknown as Map<string, TreeNode>
+    }
+  }
+
+  return sortTree(mapToArray(root))
+}
+
+function mapToArray(map: Map<string, TreeNode>): TreeNode[] {
+  const result: TreeNode[] = []
+  for (const node of map.values()) {
+    if (!node.isDirectory) {
+      result.push(node)
+    } else {
+      // 目录：递归转换 children
+      const children = node.children as unknown as Map<string, TreeNode>
+      node.children = mapToArray(children instanceof Map ? children : new Map())
+      result.push(node)
+    }
+  }
+  return result
+}
+
+function sortTree(nodes: TreeNode[]): TreeNode[] {
+  // 目录在前，文件在后，各自按名称排序
+  return nodes.sort((a, b) => {
+    if (a.isDirectory !== b.isDirectory) {
+      return a.isDirectory ? -1 : 1
+    }
+    return a.name.localeCompare(b.name, 'zh-CN')
+  }).map((node) => {
+    if (node.children.length > 0) {
+      node.children = sortTree(node.children)
+    }
+    return node
+  })
+}
+</file>
+
+<file path="src/views/NoteDetail.vue">
+<template>
+  <div class="note-detail">
+    <!-- 顶部栏 -->
+    <header class="detail-header">
+      <router-link to="/notes" class="btn-back">← 笔记列表</router-link>
+      <span class="detail-name">{{ note?.fileName || '加载中...' }}</span>
+    </header>
+
+    <!-- 内容区 -->
+    <main v-if="note" class="detail-content">
+      <!-- frontmatter 字段 -->
+      <div v-if="hasFrontmatter" class="detail-meta">
+        <span v-for="(val, key) in note.frontmatter" :key="key" class="meta-tag">
+          {{ key }}: {{ val }}
+        </span>
+      </div>
+
+      <!-- Markdown 渲染正文 -->
+      <div class="markdown-body" v-html="renderedHtml" />
+    </main>
+
+    <!-- 未找到 -->
+    <div v-else class="detail-empty">
+      <p>笔记不存在</p>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { loadAllNotes } from '@/services/storage'
+import { renderMarkdown } from '@/services/markdown'
+import type { NoteSource } from '@/types'
+
+const route = useRoute()
+const note = ref<NoteSource | null>(null)
+
+async function loadNote() {
+  const id = decodeURIComponent(route.params.id as string)
+  const all = await loadAllNotes()
+  note.value = all.find((n) => n.id === id) || null
+}
+
+onMounted(loadNote)
+watch(() => route.params.id, loadNote)
+
+const hasFrontmatter = computed(() => {
+  return note.value && Object.keys(note.value.frontmatter).length > 0
+})
+
+const renderedHtml = computed(() => {
+  if (!note.value) return ''
+  // 用原始 content 渲染（需要从 note 的原始 markdown 内容渲染）
+  // 由于 NoteSource 存的是 plainText，这里用简单的方式：还原为 Markdown 渲染
+  return renderMarkdown(note.value.content)
+})
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.note-detail {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.detail-header {
+  display: flex;
+  align-items: center;
+  gap: @space-md;
+  padding: @space-md @space-lg;
+  border-bottom: 1px solid @color-border;
+  flex-shrink: 0;
+}
+
+.btn-back {
+  font-size: @font-size-sm;
+  color: @color-accent;
+  text-decoration: none;
+  flex-shrink: 0;
+
+  &:hover { text-decoration: underline; }
+}
+
+.detail-name {
+  font-size: @font-size-sm;
+  font-weight: 600;
+  color: @color-text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: @space-lg;
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @space-xs;
+  margin-bottom: @space-lg;
+  padding-bottom: @space-md;
+  border-bottom: 1px solid @color-border;
+}
+
+.meta-tag {
+  font-size: @font-size-xs;
+  padding: 2px 8px;
+  background: @color-surface;
+  border-radius: @radius-full;
+  color: @color-text-secondary;
+}
+
+.markdown-body {
+  font-size: @font-size-base;
+  line-height: 1.8;
+  color: @color-text-primary;
+
+  :deep(h1), :deep(h2), :deep(h3) {
+    margin: @space-lg 0 @space-sm;
+    color: @color-text-primary;
+  }
+
+  :deep(h1) { font-size: @font-size-xxl; }
+  :deep(h2) { font-size: @font-size-xl; }
+  :deep(h3) { font-size: @font-size-lg; }
+
+  :deep(p) {
+    margin: @space-sm 0;
+  }
+
+  :deep(code) {
+    padding: 2px 6px;
+    background: @color-surface;
+    border-radius: 4px;
+    font-size: 0.9em;
+  }
+
+  :deep(pre) {
+    padding: @space-md;
+    background: @color-surface;
+    border-radius: @radius-sm;
+    overflow-x: auto;
+    margin: @space-md 0;
+
+    code { padding: 0; background: none; }
+  }
+
+  :deep(blockquote) {
+    border-left: 3px solid @color-accent;
+    padding-left: @space-md;
+    color: @color-text-secondary;
+    margin: @space-md 0;
+  }
+
+  :deep(ul), :deep(ol) {
+    padding-left: @space-xl;
+    margin: @space-sm 0;
+  }
+
+  :deep(li) {
+    margin: @space-xs 0;
+  }
+
+  :deep(a) {
+    color: @color-accent;
+    text-decoration: underline;
+  }
+
+  :deep(hr) {
+    border: none;
+    border-top: 1px solid @color-border;
+    margin: @space-lg 0;
+  }
+}
+
+.detail-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: @color-text-muted;
+}
+</style>
+</file>
+
+<file path="src/views/NotesView.vue">
+<template>
+  <div class="notes-view">
+    <header class="notes-header">
+      <h2>笔记</h2>
+      <div class="notes-header-right">
+        <span class="notes-count" v-if="notes.length">{{ notes.length }} 篇</span>
+        <button class="btn-import" @click="handleImport" :disabled="importing">
+          {{ importing ? '导入中...' : '+ 导入' }}
+        </button>
+      </div>
+    </header>
+
+    <!-- 错误信息 -->
+    <div v-if="errorMsg" class="import-error">
+      <span>{{ errorMsg }}</span>
+      <button class="btn-dismiss" @click="errorMsg = ''">✕</button>
+    </div>
+
+    <!-- 导入状态 -->
+    <div v-if="importing" class="import-status">
+      <div class="spinner" />
+      <span>正在扫描 Markdown 文件...</span>
+    </div>
+
+    <!-- 空状态 -->
+    <div v-else-if="notes.length === 0" class="notes-empty">
+      <div class="empty-icon">📂</div>
+      <p class="empty-title">暂无笔记</p>
+      <p class="empty-desc">点击上方按钮，选择本地笔记文件夹<br />支持 Obsidian、Notion 导出的 .md 文件</p>
+      <p class="empty-debug" v-if="debugInfo">{{ debugInfo }}</p>
+    </div>
+
+    <!-- 文件树 -->
+    <div v-else class="notes-tree-wrapper">
+      <FileTree
+        :notes="notes"
+        :active-id="activeId"
+        @select="activeId = $event"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { loadAllNotes } from '@/services/storage'
+import { importFolder } from '@/services/local-fs'
+import FileTree from '@/components/notes/FileTree.vue'
+import type { NoteSource } from '@/types'
+
+const notes = ref<NoteSource[]>([])
+const importing = ref(false)
+const activeId = ref<string>()
+const errorMsg = ref('')
+const debugInfo = ref('')
+
+onMounted(async () => {
+  try {
+    const loaded = await loadAllNotes()
+    notes.value = loaded
+    debugInfo.value = loaded.length > 0 ? '' : `已加载 0 条笔记 (${new Date().toLocaleTimeString()})`
+  } catch (e: any) {
+    errorMsg.value = `加载失败: ${e.message || e}`
+  }
+})
+
+async function handleImport() {
+  importing.value = true
+  errorMsg.value = ''
+  debugInfo.value = ''
+  try {
+    const imported = await importFolder()
+    if (imported.length > 0) {
+      notes.value = imported
+    } else {
+      debugInfo.value = '未找到 .md 文件，请确认所选文件夹包含 Markdown 文件'
+    }
+  } catch (e: any) {
+    errorMsg.value = `导入失败: ${e.message || e}`
+    console.error('Import error:', e)
+  } finally {
+    importing.value = false
+  }
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.notes-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-lg @space-lg @space-md;
+  flex-shrink: 0;
+
+  h2 {
+    font-size: @font-size-xl;
+    font-weight: 700;
+  }
+}
+
+.notes-header-right {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+}
+
+.notes-count {
+  font-size: @font-size-sm;
+  color: @color-text-muted;
+}
+
+.btn-import {
+  padding: @space-xs @space-md;
+  background: @color-accent;
+  color: #fff;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  transition: background @transition-fast;
+
+  &:hover:not(:disabled) { background: @color-accent-hover; }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+.import-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 @space-lg;
+  padding: @space-sm @space-md;
+  background: rgba(225, 112, 85, 0.15);
+  border: 1px solid @color-danger;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  color: @color-danger;
+}
+
+.btn-dismiss {
+  color: @color-danger;
+  font-size: 14px;
+  padding: 2px 6px;
+}
+
+.import-status {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+  padding: @space-md @space-lg;
+  color: @color-text-secondary;
+  font-size: @font-size-sm;
+
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid @color-border;
+    border-top-color: @color-accent;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.notes-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: @color-text-muted;
+
+  .empty-icon { font-size: 48px; margin-bottom: @space-md; }
+  .empty-title { font-size: @font-size-lg; color: @color-text-secondary; margin-bottom: @space-sm; }
+  .empty-desc { font-size: @font-size-sm; line-height: 1.6; }
+  .empty-debug { margin-top: @space-lg; font-size: @font-size-xs; color: @color-text-muted; }
+}
+
+.notes-tree-wrapper {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 @space-md @space-md;
+}
+</style>
+</file>
+
+<file path="src/views/ReviewView.vue">
+<template>
+  <div class="review-view">
+    <CardStack />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import { useCardStore } from '@/stores/card'
+import { loadAllNotes } from '@/services/storage'
+import { createFSRSScheduler } from '@/services/fsrs'
+import CardStack from '@/components/card/CardStack.vue'
+import type { Card } from '@/types'
+
+const cardStore = useCardStore()
+const fsrs = createFSRSScheduler()
+
+onMounted(async () => {
+  if (cardStore.cards.length > 0) return
+
+  const notes = await loadAllNotes()
+  if (notes.length === 0) return
+
+  // 将笔记转换为复习卡片：每个笔记生成一张卡片
+  const cards: Card[] = notes.map((note) => {
+    // 取第一行作为问题（或文件名）
+    const firstLine = note.content.split('\n')[0]?.trim()
+    const question = firstLine || note.fileName.replace('.md', '')
+    // 前 200 字作为答案片段
+    const answer = note.content.slice(0, 300).trim()
+
+    return {
+      id: `card:${note.id}`,
+      noteId: note.id,
+      question,
+      answer,
+      highlightSnippet: firstLine && firstLine.length < 100 ? firstLine : undefined,
+      fsrsState: fsrs.initFSRSState(),
+      createdAt: note.lastModified || Date.now(),
+    }
+  })
+
+  // 按时间倒序，最新笔记优先
+  cards.sort((a, b) => b.createdAt - a.createdAt)
+
+  cardStore.loadCards(cards)
+})
+</script>
+
+<style lang="less" scoped>
+.review-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+</style>
+</file>
+
+<file path="src/views/SettingsView.vue">
+<template>
+  <div class="settings-view">
+    <header class="settings-page-header">
+      <h2>设置</h2>
+    </header>
+
+    <div class="settings-body">
+      <!-- GitHub -->
+      <section class="settings-section">
+        <h3>GitHub 仓库</h3>
+        <div class="form-group">
+          <label>Personal Access Token</label>
+          <input
+            v-model="localSettings.githubToken"
+            type="password"
+            placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+            @blur="save"
+          />
+        </div>
+      </section>
+
+      <!-- AI -->
+      <section class="settings-section">
+        <h3>AI 配置</h3>
+        <div class="form-group">
+          <label>API Base URL</label>
+          <input
+            v-model="localSettings.aiBaseUrl"
+            type="text"
+            placeholder="https://api.deepseek.com"
+            @blur="save"
+          />
+        </div>
+        <div class="form-group">
+          <label>API Key</label>
+          <input
+            v-model="localSettings.aiApiKey"
+            type="password"
+            placeholder="sk-xxxxxxxxxxxxxxxxxxxx"
+            @blur="save"
+          />
+        </div>
+        <div class="form-group">
+          <label>模型</label>
+          <input
+            v-model="localSettings.aiModel"
+            type="text"
+            placeholder="deepseek-chat"
+            @blur="save"
+          />
+        </div>
+      </section>
+
+      <!-- 复习设置 -->
+      <section class="settings-section">
+        <h3>复习设置</h3>
+        <div class="form-group">
+          <label>每日新卡片数</label>
+          <input
+            v-model.number="localSettings.dailyNewCards"
+            type="number"
+            min="5"
+            max="200"
+            @blur="save"
+          />
+        </div>
+      </section>
+
+      <!-- 仓库管理 -->
+      <section class="settings-section">
+        <h3>笔记仓库</h3>
+        <div v-if="localSettings.repos.length === 0" class="empty-hint">
+          暂无仓库，请在下方添加
+        </div>
+        <div v-for="(repo, idx) in localSettings.repos" :key="idx" class="repo-item">
+          <span class="repo-url">{{ repo.url }}</span>
+          <button class="btn-remove" @click="removeRepo(repo.url)">移除</button>
+        </div>
+        <div class="repo-add">
+          <input v-model="newRepo.url" placeholder="仓库 URL" />
+          <input v-model="newRepo.branch" placeholder="分支 (main)" />
+          <input v-model="newRepo.notePath" placeholder="笔记路径 (/)" />
+          <input v-model="newRepo.tagFilter" placeholder="标签 (#review)" />
+          <button class="btn-add" @click="addRepo">添加仓库</button>
+        </div>
+      </section>
+
+      <!-- 关于 -->
+      <section class="settings-section">
+        <p class="version">SyncDeck v0.1.0 — 本地优先 AI 抽认卡</p>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { useSettingsStore } from '@/stores/settings'
+import type { GitRepoConfig } from '@/types'
+
+const settingsStore = useSettingsStore()
+const localSettings = reactive({ ...settingsStore.settings })
+
+const newRepo = ref<Partial<GitRepoConfig>>({
+  branch: 'main',
+  notePath: '/',
+  tagFilter: '#review',
+})
+
+function save() {
+  settingsStore.updateSettings({ ...localSettings })
+}
+
+function addRepo() {
+  if (!newRepo.value.url) return
+  settingsStore.addRepo({
+    url: newRepo.value.url,
+    branch: newRepo.value.branch || 'main',
+    notePath: newRepo.value.notePath || '/',
+    tagFilter: newRepo.value.tagFilter || '#review',
+  })
+  localSettings.repos = [...settingsStore.settings.repos]
+  newRepo.value = { branch: 'main', notePath: '/', tagFilter: '#review' }
+}
+
+function removeRepo(url: string) {
+  settingsStore.removeRepo(url)
+  localSettings.repos = [...settingsStore.settings.repos]
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.settings-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.settings-page-header {
+  padding: @space-lg @space-lg @space-md;
+  flex-shrink: 0;
+
+  h2 {
+    font-size: @font-size-xl;
+    font-weight: 700;
+  }
+}
+
+.settings-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 @space-lg @space-xl;
+}
+
+.settings-section {
+  margin-bottom: @space-lg;
+
+  h3 {
+    font-size: @font-size-sm;
+    font-weight: 600;
+    color: @color-text-secondary;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: @space-md;
+  }
+}
+
+.form-group {
+  margin-bottom: @space-md;
+
+  label {
+    display: block;
+    font-size: @font-size-xs;
+    color: @color-text-muted;
+    margin-bottom: @space-xs;
+  }
+
+  input {
+    width: 100%;
+    padding: @space-sm @space-md;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    color: @color-text-primary;
+
+    &:focus { border-color: @color-accent; }
+  }
+}
+
+.empty-hint {
+  font-size: @font-size-sm;
+  color: @color-text-muted;
+}
+
+.repo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-sm 0;
+  border-bottom: 1px solid @color-border;
+
+  .repo-url {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .btn-remove {
+    font-size: @font-size-xs;
+    color: @color-danger;
+    padding: @space-xs @space-sm;
+    &:hover { text-decoration: underline; }
+  }
+}
+
+.repo-add {
+  margin-top: @space-md;
+  display: flex;
+  flex-direction: column;
+  gap: @space-sm;
+
+  input {
+    width: 100%;
+    padding: @space-sm @space-md;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    color: @color-text-primary;
+    &:focus { border-color: @color-accent; }
+  }
+
+  .btn-add {
+    padding: @space-sm;
+    background: @color-accent;
+    color: #fff;
+    border-radius: @radius-sm;
+    font-size: @font-size-sm;
+    font-weight: 600;
+    &:hover { background: @color-accent-hover; }
+  }
+}
+
+.version {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  text-align: center;
+}
+</style>
+</file>
+
+<file path="tsconfig.app.json">
+{
+  "extends": "@vue/tsconfig/tsconfig.dom.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"]
+}
+</file>
+
+<file path="tsconfig.json">
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
+</file>
+
+<file path="tsconfig.node.json">
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023"],
+    "module": "esnext",
+    "types": ["node"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["vite.config.ts"]
+}
+</file>
+
+<file path="vite.config.ts">
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import { resolve } from 'path'
+
+export default defineConfig({
+  plugins: [vue()],
+  resolve: {
+    alias: {
+      '@': resolve(__dirname, 'src'),
+    },
+  },
+  css: {
+    preprocessorOptions: {
+      less: {
+        additionalData: `@import "@/styles/variables.less";`,
+        javascriptEnabled: true,
+      },
+    },
+  },
+})
+</file>
+
+</files>

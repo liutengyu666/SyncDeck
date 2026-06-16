@@ -1,0 +1,84 @@
+import { useSettingsStore } from '@/stores/settings'
+import { importFolderFromPath } from './local-fs'
+import { loadAllNotes } from './storage'
+
+/**
+ * 应用启动时自动导入笔记（根据用户设置）
+ *
+ * - 本地模式：如果配置了 localNotePath 且路径发生变化或缓存为空，则扫描并导入
+ * - GitHub 模式：如果启用了 pullOnStartup，检查是否需要拉取（当前为占位实现）
+ *
+ * 导入过程异步执行，不阻塞 UI；错误静默处理，只输出控制台日志。
+ */
+export async function runStartupImport(): Promise<void> {
+  const settingsStore = useSettingsStore()
+
+  try {
+    if (settingsStore.settings.noteSource === 'local') {
+      await importFromLocal(settingsStore)
+    } else if (settingsStore.settings.noteSource === 'github') {
+      await importFromGithub(settingsStore)
+    }
+  } catch (e) {
+    console.warn('[SyncDeck] 启动导入失败，已跳过', e)
+  }
+}
+
+async function importFromLocal(
+  settingsStore: ReturnType<typeof useSettingsStore>
+): Promise<void> {
+  const { localNotePath, lastImportedPath } = settingsStore.settings
+
+  if (!localNotePath) {
+    console.log('[SyncDeck] 未配置本地笔记路径，跳过启动导入')
+    return
+  }
+
+  // 路径未变且已有缓存笔记 → 跳过导入
+  if (lastImportedPath === localNotePath) {
+    const existingNotes = await loadAllNotes()
+    if (existingNotes.length > 0) {
+      console.log('[SyncDeck] 笔记路径未变化且缓存存在，跳过启动导入')
+      return
+    }
+    console.log('[SyncDeck] 笔记路径未变化但缓存为空，重新导入')
+  }
+
+  // 路径发生变化 → 需要导入
+  if (lastImportedPath !== localNotePath) {
+    console.log(
+      `[SyncDeck] 笔记路径变化: "${lastImportedPath}" → "${localNotePath}"，开始导入`
+    )
+  }
+
+  try {
+    const notes = await importFolderFromPath(localNotePath)
+    // 记录导入结果（即使 0 篇也更新路径，避免每次启动都尝试扫描不存在的文件夹）
+    settingsStore.updateSettings({ lastImportedPath: localNotePath })
+    console.log(`[SyncDeck] 启动导入完成: ${notes.length} 篇笔记`)
+  } catch (e) {
+    console.warn(`[SyncDeck] 启动导入失败 (${localNotePath}):`, e)
+    // 仍然更新 lastImportedPath，防止每次启动都重试一个已知有问题的路径
+    settingsStore.updateSettings({ lastImportedPath: localNotePath })
+  }
+}
+
+async function importFromGithub(
+  settingsStore: ReturnType<typeof useSettingsStore>
+): Promise<void> {
+  const { pullOnStartup } = settingsStore.settings
+
+  if (!pullOnStartup) {
+    console.log('[SyncDeck] pullOnStartup 未启用，跳过 GitHub 启动拉取')
+    return
+  }
+
+  // 当前为占位实现：仅检查缓存是否存在
+  // 后续 Phase 集成 isomorphic-git 后，在此处调用 cloneRepo / pullUpdates
+  const existingNotes = await loadAllNotes()
+  if (existingNotes.length === 0) {
+    console.log('[SyncDeck] GitHub 笔记缓存为空（待 Phase 2 实现远程拉取）')
+  } else {
+    console.log(`[SyncDeck] GitHub 笔记缓存存在 (${existingNotes.length} 篇)，跳过`)
+  }
+}

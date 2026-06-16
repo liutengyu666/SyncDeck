@@ -1,0 +1,272 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import type { Card, ReviewResult, SwipeDirection } from '@/types'
+import { createFSRSScheduler } from '@/services/fsrs'
+
+export const useCardStore = defineStore('card', () => {
+  // ===== 状态 =====
+  const cards = ref<Card[]>([])
+  const history = ref<ReviewResult[]>([])
+  /** 正在被 AI 处理的卡片 ID 集合（驱动骨架屏） */
+  const loadingCardIds = ref<Set<string>>(new Set())
+
+  // ===== 计算属性 =====
+  /** 当前可见的卡片（Top 4，懒加载渲染） */
+  const visibleCards = computed(() => cards.value.slice(0, 4))
+
+  /** 当前活跃卡片 */
+  const currentCard = computed<Card | null>(() =>
+    cards.value.length > 0 ? cards.value[0] : null
+  )
+
+  /** 剩余卡片数 */
+  const remaining = computed(() => cards.value.length)
+
+  /** 今日已复习数 */
+  const reviewedToday = computed(() => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const start = today.getTime()
+    return history.value.filter((r) => r.timestamp >= start).length
+  })
+
+  // ===== 动作 =====
+
+  /** 加载卡片队列 */
+  function loadCards(newCards: Card[]) {
+    cards.value = newCards.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+  }
+
+  /** 批量追加卡片（AI 生成等场景） */
+  function addCards(newCards: Card[]) {
+    cards.value.push(...newCards)
+    cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+  }
+
+  /** 持久化卡片到 IndexedDB */
+  async function persistCards(cardList?: Card[]) {
+    const { saveCards } = await import('@/services/storage')
+    await saveCards(cardList || cards.value)
+  }
+
+  /** 滑动卡片 */
+  function swipeCard(direction: SwipeDirection, result?: ReviewResult) {
+    if (cards.value.length === 0) return
+
+    const [swiped, ...rest] = cards.value
+    cards.value = rest
+
+    if (result) {
+      history.value.push(result)
+      // 如果卡片需要再次复习，根据 FSRS 计算下次复习时间后放回队列
+      if (direction === 'left') {
+        // 左滑 = 不知道，放回队列尾部较近位置
+        const fsrs = createFSRSScheduler()
+        const updated = fsrs.schedule(swiped, 1) // 最低评分
+        cards.value.push(updated)
+        cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+      }
+    }
+  }
+
+  /** 乐观更新：立即切卡，异步写入存储 */
+  async function commitReview(result: ReviewResult) {
+    const { saveReview } = await import('@/services/storage')
+    // 后台写入 IndexedDB（fire-and-forget）
+    saveReview(result).catch(console.error)
+  }
+
+  /** 重置队列（重新加载笔记源后调用） */
+  function reset() {
+    cards.value = []
+    history.value = []
+  }
+
+  // ===== JIT 懒加载出题 =====
+
+  /**
+   * 确保笔记都有对应的卡片（未 AI 处理的卡片标记为 aiGenerated: false）
+   *
+   * - 已存在 AI 生成卡片（aiGenerated: true）的笔记 → 跳过
+   * - 存在但 aiGenerated: false 的卡片 → 视为待处理，加入队列
+   * - 完全无卡片的笔记 → 创建 pending 卡片，受 dailyLimit 限制
+   *
+   * 返回本次新创建的 pending 卡片
+   */
+  async function ensureCardsForNotes(
+    notes: { id: string }[],
+    dailyLimit: number
+  ): Promise<Card[]> {
+    const { loadAllCards } = await import('@/services/storage')
+
+    const existingCards = await loadAllCards()
+
+    // 分离已有 AI 卡片、已有 pending 卡片、和完全无卡片的笔记
+    const hasGeneratedCard = new Set<string>()
+    const hasPendingCard = new Set<string>()
+
+    for (const c of existingCards) {
+      if (c.aiGenerated) {
+        hasGeneratedCard.add(c.noteId)
+      } else if (c.noteId) {
+        hasPendingCard.add(c.noteId)
+      }
+    }
+
+    // pending 卡片直接加入队列（不占 dailyLimit 配额，因为已经创建过了）
+    const pendingCards = existingCards.filter((c) => !c.aiGenerated)
+
+    // 需要新建卡片的笔记：既没有 generated 也没有 pending 的笔记
+    const notesNeedingCards = notes.filter(
+      (n) => !hasGeneratedCard.has(n.id) && !hasPendingCard.has(n.id)
+    )
+
+    // 每日新卡上限
+    const quota = Math.max(0, dailyLimit - pendingCards.length)
+    const toProcess = notesNeedingCards.slice(0, Math.max(0, quota))
+
+    const fsrs = createFSRSScheduler()
+    const newCards: Card[] = toProcess.map((note) => ({
+      id: `card:${note.id}`,
+      noteId: note.id,
+      question: '',
+      answer: '',
+      keywords: [],
+      aiGenerated: false,
+      fsrsState: fsrs.initFSRSState(),
+      createdAt: Date.now(),
+    }))
+
+    if (newCards.length > 0) {
+      await persistCards(newCards)
+    }
+
+    // 将所有待处理卡片加入队列
+    const allPending = [...pendingCards, ...newCards]
+    if (allPending.length > 0) {
+      cards.value = [...cards.value, ...allPending].sort(
+        (a, b) => a.fsrsState.due - b.fsrsState.due
+      )
+    }
+
+    return allPending
+  }
+
+  /**
+   * 按需处理一张 pending 卡片：调用 AI 出题 → 更新卡片 → 持久化
+   *
+   * 如果 AI 未配置或调用失败，自动降级为笔记首行/摘要卡片
+   */
+  async function processPendingCard(card: Card): Promise<void> {
+    // 防御：已处理过或正在处理中
+    if (card.aiGenerated || loadingCardIds.value.has(card.id)) return
+
+    loadingCardIds.value = new Set([...loadingCardIds.value, card.id])
+
+    try {
+      const { useSettingsStore } = await import('@/stores/settings')
+      const { loadNote, updateCard } = await import('@/services/storage')
+      const settingsStore = useSettingsStore()
+      const aiConfigured = !!settingsStore.settings.aiApiKey
+
+      const note = await loadNote(card.noteId)
+      if (!note) throw new Error(`笔记不存在: ${card.noteId}`)
+
+      let question = ''
+      let answer = ''
+      let keywords: string[] = []
+      let highlightSnippet = ''
+
+      if (aiConfigured) {
+        try {
+          const { generateQuestion } = await import('@/services/ai')
+          const result = await generateQuestion(
+            {
+              apiKey: settingsStore.settings.aiApiKey,
+              baseUrl: settingsStore.settings.aiBaseUrl,
+              model: settingsStore.settings.aiModel,
+            },
+            note.content
+          )
+          question = result.question
+          answer = result.answer
+          keywords = result.keywords || []
+          highlightSnippet = result.keySentences?.[0]?.slice(0, 120) || ''
+        } catch (e) {
+          console.warn(`[JIT] AI 出题失败，降级为笔记摘录: ${card.id}`, e)
+          // 降级：使用笔记首行和摘要
+          const firstLine = note.content.split('\n')[0]?.trim()
+          question = firstLine || note.fileName.replace('.md', '')
+          answer = note.content.slice(0, 300).trim()
+        }
+      } else {
+        // 未配置 AI：直接用笔记内容做卡片
+        const firstLine = note.content.split('\n')[0]?.trim()
+        question = firstLine || note.fileName.replace('.md', '')
+        answer = note.content.slice(0, 300).trim()
+      }
+
+      // 构建更新后的卡片
+      const updatedCard: Card = {
+        ...card,
+        question,
+        answer,
+        keywords,
+        highlightSnippet,
+        aiGenerated: true,
+      }
+
+      // 原地更新队列中的卡片（可能已被滑动移除，idx = -1）
+      const idx = cards.value.findIndex((c) => c.id === card.id)
+      if (idx >= 0) {
+        cards.value[idx] = updatedCard
+      }
+
+      // 始终持久化，防止用户快速滑动导致 AI 结果丢失
+      await updateCard(updatedCard)
+    } catch (e) {
+      console.warn(`[JIT] 处理卡片失败: ${card.id}`, e)
+    } finally {
+      loadingCardIds.value = new Set(
+        [...loadingCardIds.value].filter((id) => id !== card.id)
+      )
+    }
+  }
+
+  /**
+   * 后台预热：提前为队列中接下来的 N 张 pending 卡片调用 AI
+   *
+   * 应在当前卡片已处理后调用（非阻塞，fire-and-forget）
+   */
+  function prewarmCards(startIndex: number, count: number): void {
+    const targets = cards.value
+      .slice(startIndex, startIndex + count)
+      .filter((c) => !c.aiGenerated && !loadingCardIds.value.has(c.id))
+
+    for (const card of targets) {
+      // fire-and-forget：不阻塞 UI，后台静默执行
+      processPendingCard(card).catch((e) =>
+        console.warn(`[JIT] 预热失败: ${card.id}`, e)
+      )
+    }
+  }
+
+  return {
+    cards,
+    history,
+    loadingCardIds,
+    visibleCards,
+    currentCard,
+    remaining,
+    reviewedToday,
+    loadCards,
+    addCards,
+    persistCards,
+    swipeCard,
+    commitReview,
+    reset,
+    ensureCardsForNotes,
+    processPendingCard,
+    prewarmCards,
+  }
+})
