@@ -60,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, inject, onMounted } from 'vue'
 import { Quote } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
@@ -80,6 +80,14 @@ const cardStore = useCardStore()
 
 /** 当前卡片是否正在被 AI 处理 */
 const isLoading = computed(() => cardStore.loadingCardIds.has(props.card.id))
+
+// ===== 注册 flip 方法供键盘快捷键调用（仅顶层卡片） =====
+const registerFlip = inject<(fn: () => void) => void>('registerFlip', undefined)
+onMounted(() => {
+  if (props.stackIndex === 0 && registerFlip) {
+    registerFlip(flip)
+  }
+})
 
 // ===== 手势 =====
 const isFlipped = ref(false)

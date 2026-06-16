@@ -30,6 +30,46 @@ export const useCardStore = defineStore('card', () => {
     return history.value.filter((r) => r.timestamp >= start).length
   })
 
+  /** 总复习次数 */
+  const totalReviewed = computed(() => history.value.length)
+
+  /** 连续复习天数（从今天往回数） */
+  const streak = computed(() => {
+    if (history.value.length === 0) return 0
+
+    // 收集所有有复习的日期（按天去重）
+    const reviewDays = new Set<string>()
+    for (const r of history.value) {
+      const d = new Date(r.timestamp)
+      reviewDays.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`)
+    }
+
+    // 从今天开始往回检查连续天数
+    let count = 0
+    const now = new Date()
+    for (let i = 0; i < 365; i++) {
+      const check = new Date(now)
+      check.setDate(check.getDate() - i)
+      const key = `${check.getFullYear()}-${check.getMonth()}-${check.getDate()}`
+      if (reviewDays.has(key)) {
+        count++
+      } else if (i === 0) {
+        // 今天还没复习，从昨天开始算
+        continue
+      } else {
+        break
+      }
+    }
+    return count
+  })
+
+  /** 掌握率（评分 >= 3 的占比） */
+  const retentionRate = computed(() => {
+    if (history.value.length === 0) return 0
+    const mastered = history.value.filter((r) => r.rating >= 3).length
+    return Math.round((mastered / history.value.length) * 100)
+  })
+
   // ===== 动作 =====
 
   /** 加载卡片队列 */
@@ -259,6 +299,9 @@ export const useCardStore = defineStore('card', () => {
     currentCard,
     remaining,
     reviewedToday,
+    totalReviewed,
+    streak,
+    retentionRate,
     loadCards,
     addCards,
     persistCards,
