@@ -29,7 +29,7 @@
         <Quote class="quote-icon" :size="28" :stroke-width="1" />
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
-        <button class="btn-flip-hint" @click.stop="flip">
+        <button class="btn-flip-hint" @pointerdown.stop @click.stop="flip">
           <RotateCcw :size="13" :stroke-width="1.5" />
           <span>翻转查看答案</span>
         </button>
@@ -54,9 +54,17 @@
       <!-- 正常答案 -->
       <template v-else>
         <div class="card-content back-content">
+          <p class="card-answer-label">参考答案</p>
           <p class="card-answer">{{ card.answer }}</p>
           <div v-if="card.highlightSnippet" class="card-highlight">
             {{ card.highlightSnippet }}
+          </div>
+          <div v-if="card.noteSummary" class="card-summary-box">
+            <div class="summary-label">
+              <Sparkles :size="11" :stroke-width="1.5" />
+              <span>AI 笔记摘要</span>
+            </div>
+            <p class="summary-text">{{ card.noteSummary }}</p>
           </div>
         </div>
         <div class="card-actions">
@@ -73,7 +81,7 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, onMounted } from 'vue'
-import { Quote, FileText, RotateCcw } from 'lucide-vue-next'
+import { Quote, FileText, RotateCcw, Sparkles } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
 import type { Card, ReviewRating, SwipeDirection } from '@/types'
@@ -295,6 +303,15 @@ function rate(rating: ReviewRating) {
   flex-shrink: 0;
 }
 
+.card-answer-label {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: @space-xs;
+  font-weight: 600;
+}
+
 .card-answer {
   font-size: @font-size-base;
   line-height: 1.8;
@@ -305,6 +322,39 @@ function rate(rating: ReviewRating) {
   &.muted {
     color: @color-text-muted;
   }
+}
+
+.card-summary-box {
+  margin-top: @space-lg;
+  padding: @space-sm @space-md;
+  background: linear-gradient(135deg, rgba(138, 131, 119, 0.04), rgba(168, 92, 80, 0.02));
+  border: 1px solid @color-border;
+  border-radius: @radius-sm;
+  border-left: 2px solid @color-warning;
+  text-align: left;
+}
+
+.summary-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: @space-xs;
+  font-size: 10px;
+  font-weight: 600;
+  color: @color-text-muted;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+
+  svg {
+    color: @color-warning;
+  }
+}
+
+.summary-text {
+  font-size: @font-size-xs;
+  color: @color-text-secondary;
+  line-height: 1.7;
+  margin: 0;
 }
 
 .btn-flip-hint {

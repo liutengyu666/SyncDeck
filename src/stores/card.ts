@@ -217,6 +217,7 @@ export const useCardStore = defineStore('card', () => {
       let answer = ''
       let keywords: string[] = []
       let highlightSnippet = ''
+      let noteSummary = note.aiSummary || ''
 
       if (aiConfigured) {
         try {
@@ -235,25 +236,23 @@ export const useCardStore = defineStore('card', () => {
           highlightSnippet = result.keySentences?.[0]?.slice(0, 120) || ''
         } catch (e) {
           console.warn(`[JIT] AI 出题失败，降级为笔记摘录: ${card.id}`, e)
-          // 降级：使用笔记首行和摘要
           const firstLine = note.content.split('\n')[0]?.trim()
           question = firstLine || note.fileName.replace('.md', '')
           answer = note.content.slice(0, 300).trim()
         }
       } else {
-        // 未配置 AI：直接用笔记内容做卡片
         const firstLine = note.content.split('\n')[0]?.trim()
         question = firstLine || note.fileName.replace('.md', '')
         answer = note.content.slice(0, 300).trim()
       }
 
-      // 构建更新后的卡片
       const updatedCard: Card = {
         ...card,
         question,
         answer,
         keywords,
         highlightSnippet,
+        noteSummary,
         aiGenerated: true,
       }
 

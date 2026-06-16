@@ -31,6 +31,8 @@ export interface Card {
   keywords: string[]
   /** 来源笔记文件名（卡片上展示用，可点击跳转） */
   noteFileName?: string
+  /** 来源笔记的 AI 摘要（卡片背面展示，辅助理解上下文） */
+  noteSummary?: string
   /** AI 生成的题目（可选，没有时 fallback 到手写字段） */
   aiGenerated?: boolean
   /** FSRS 状态 */
