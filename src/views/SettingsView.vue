@@ -218,6 +218,21 @@
           </button>
         </div>
       </div>
+
+      <!-- 手动同步 -->
+      <div class="form-group">
+        <button
+          class="btn-sync"
+          :disabled="syncing || !local.githubToken || local.repos.length === 0"
+          @click="triggerSync"
+        >
+          <RefreshCw :size="14" :stroke-width="1.5" :class="{ 'spin': syncing }" />
+          <span>{{ syncing ? '同步中...' : '立即同步笔记' }}</span>
+        </button>
+        <p v-if="syncResult" class="sync-result" :class="{ 'sync-error': syncError }">
+          {{ syncResult }}
+        </p>
+      </div>
     </ConfigModal>
 
     <!-- ========================== -->
@@ -269,8 +284,10 @@ import {
   ChevronRight,
   Plus,
   X,
+  RefreshCw,
 } from 'lucide-vue-next'
 import ConfigModal from '@/components/settings/ConfigModal.vue'
+import { manualGithubSync } from '@/services/startup'
 import type { GitRepoConfig } from '@/types'
 
 const settingsStore = useSettingsStore()
@@ -282,6 +299,33 @@ const local = reactive(
 
 // ===== 弹窗状态 =====
 const activeModal = ref<string | null>(null)
+
+// ===== GitHub 同步状态 =====
+const syncing = ref(false)
+const syncResult = ref('')
+const syncError = ref(false)
+
+async function triggerSync() {
+  syncing.value = true
+  syncResult.value = ''
+  syncError.value = false
+  try {
+    const result = await manualGithubSync()
+    if (result.errors.length > 0) {
+      syncError.value = true
+      syncResult.value = `部分失败: ${result.errors.join('; ')}`
+    } else if (result.total > 0) {
+      syncResult.value = `同步完成: ${result.total} 篇笔记`
+    } else {
+      syncResult.value = '仓库中未找到 .md 文件'
+    }
+  } catch (e: any) {
+    syncError.value = true
+    syncResult.value = `同步失败: ${e.message || e}`
+  } finally {
+    syncing.value = false
+  }
+}
 
 function openModal(name: string) {
   // 每次打开弹窗时重新从 store 同步最新值
@@ -833,5 +877,50 @@ function pathBasename(p: string): string {
   font-size: @font-size-sm;
   color: @color-text-muted;
   padding: @space-sm 0;
+}
+
+// ===== 同步按钮 =====
+.btn-sync {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: @space-sm;
+  width: 100%;
+  padding: @space-sm;
+  background: @color-success;
+  color: @color-bg-card;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 600;
+  transition: all @transition-fast;
+
+  &:hover:not(:disabled) {
+    opacity: 0.9;
+    transform: scale(1.01);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.spin {
+  animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sync-result {
+  margin-top: @space-xs;
+  font-size: @font-size-xs;
+  color: @color-success;
+  text-align: center;
+
+  &.sync-error {
+    color: @color-danger;
+  }
 }
 </style>

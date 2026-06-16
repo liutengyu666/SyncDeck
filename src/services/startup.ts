@@ -1,6 +1,7 @@
 import { useSettingsStore } from '@/stores/settings'
 import { importFolderFromPath } from './local-fs'
 import { loadAllNotes } from './storage'
+import { cloneRepo } from './git'
 
 /**
  * 应用启动时自动导入笔记（根据用户设置）
@@ -66,19 +67,84 @@ async function importFromLocal(
 async function importFromGithub(
   settingsStore: ReturnType<typeof useSettingsStore>
 ): Promise<void> {
-  const { pullOnStartup } = settingsStore.settings
+  const { pullOnStartup, githubToken, repos } = settingsStore.settings
 
   if (!pullOnStartup) {
     console.log('[SyncDeck] pullOnStartup 未启用，跳过 GitHub 启动拉取')
     return
   }
 
-  // 当前为占位实现：仅检查缓存是否存在
-  // 后续 Phase 集成 isomorphic-git 后，在此处调用 cloneRepo / pullUpdates
-  const existingNotes = await loadAllNotes()
-  if (existingNotes.length === 0) {
-    console.log('[SyncDeck] GitHub 笔记缓存为空（待 Phase 2 实现远程拉取）')
-  } else {
-    console.log(`[SyncDeck] GitHub 笔记缓存存在 (${existingNotes.length} 篇)，跳过`)
+  if (!githubToken) {
+    console.log('[SyncDeck] 未配置 GitHub Token，跳过启动拉取')
+    return
   }
+
+  if (repos.length === 0) {
+    console.log('[SyncDeck] 未配置远程仓库，跳过启动拉取')
+    return
+  }
+
+  // 检查缓存是否已存在
+  const existingNotes = await loadAllNotes()
+  if (existingNotes.length > 0) {
+    console.log(`[SyncDeck] 已有 ${existingNotes.length} 篇笔记缓存，跳过启动拉取。可手动拉取更新。`)
+    return
+  }
+
+  // 逐个仓库拉取
+  let totalNotes = 0
+  for (const repo of repos) {
+    try {
+      const notes = await cloneRepo({
+        url: repo.url,
+        token: githubToken,
+        branch: repo.branch || 'main',
+        notePath: repo.notePath || '',
+      })
+      totalNotes += notes.length
+      console.log(`[SyncDeck] GitHub 拉取完成: ${repo.url} → ${notes.length} 篇笔记`)
+    } catch (e) {
+      console.warn(`[SyncDeck] GitHub 拉取失败 (${repo.url}):`, e)
+    }
+  }
+
+  if (totalNotes > 0) {
+    settingsStore.updateSettings({ lastImportedPath: `github:${repos.map(r => r.url).join(',')}` })
+  }
+  console.log(`[SyncDeck] GitHub 启动拉取总计: ${totalNotes} 篇笔记`)
+}
+
+/**
+ * 手动触发 GitHub 仓库同步（从设置页调用）
+ */
+export async function manualGithubSync(): Promise<{ total: number; errors: string[] }> {
+  const settingsStore = useSettingsStore()
+  const { githubToken, repos } = settingsStore.settings
+
+  if (!githubToken) {
+    return { total: 0, errors: ['未配置 GitHub Token'] }
+  }
+
+  if (repos.length === 0) {
+    return { total: 0, errors: ['未配置远程仓库'] }
+  }
+
+  let total = 0
+  const errors: string[] = []
+
+  for (const repo of repos) {
+    try {
+      const notes = await cloneRepo({
+        url: repo.url,
+        token: githubToken,
+        branch: repo.branch || 'main',
+        notePath: repo.notePath || '',
+      })
+      total += notes.length
+    } catch (e: any) {
+      errors.push(`${repo.url}: ${e.message || e}`)
+    }
+  }
+
+  return { total, errors }
 }

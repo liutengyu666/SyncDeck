@@ -34,36 +34,58 @@
     <template v-else>
       <!-- 快速搜索 -->
       <div class="notes-search">
-        <span class="search-icon">🔍</span>
+        <Search :size="15" :stroke-width="1.5" class="search-icon" />
         <input
           v-model="searchQuery"
           type="text"
           class="search-input"
-          placeholder="搜索笔记文件名..."
+          placeholder="搜索笔记文件名或内容..."
         />
         <button
           v-if="searchQuery"
           class="search-clear"
           @click="searchQuery = ''"
         >
-          ✕
+          <X :size="14" :stroke-width="1.5" />
         </button>
       </div>
 
-      <!-- 搜索结果提示 -->
-      <div v-if="searchQuery && filteredNotes.length !== notes.length" class="search-hint">
-        找到 {{ filteredNotes.length }} / {{ notes.length }} 篇匹配笔记
-      </div>
+      <!-- 有搜索关键词 → 平铺搜索结果（含内容片段） -->
+      <template v-if="searchQuery.trim()">
+        <div class="search-hint">
+          找到 {{ searchResults.length }} 篇匹配笔记
+        </div>
+        <div class="search-results" v-if="searchResults.length > 0">
+          <router-link
+            v-for="result in searchResults"
+            :key="result.note.id"
+            :to="`/notes/${result.note.id}`"
+            class="search-result-item"
+          >
+            <div class="result-header">
+              <FileText :size="14" :stroke-width="1.5" class="result-icon" />
+              <span class="result-name">{{ result.note.fileName }}</span>
+              <span class="result-path">{{ folderPath(result.note.path) }}</span>
+            </div>
+            <p v-if="result.snippet" class="result-snippet">{{ result.snippet }}</p>
+          </router-link>
+        </div>
+        <div v-else class="search-empty">
+          <p>未找到匹配的笔记</p>
+        </div>
+      </template>
 
-      <!-- 文件树 -->
-      <div class="notes-tree-wrapper">
-        <FileTree
-          :notes="filteredNotes"
-          :active-id="activeId"
-          @select="activeId = $event"
-          @contextmenu="onFolderContextMenu"
-        />
-      </div>
+      <!-- 无搜索 → 文件树 -->
+      <template v-else>
+        <div class="notes-tree-wrapper">
+          <FileTree
+            :notes="notes"
+            :active-id="activeId"
+            @select="activeId = $event"
+            @contextmenu="onFolderContextMenu"
+          />
+        </div>
+      </template>
     </template>
 
     <!-- 右键/长按菜单 -->
@@ -78,6 +100,7 @@ import { importFolder } from '@/services/local-fs'
 import FileTree from '@/components/notes/FileTree.vue'
 import ContextMenu from '@/components/notes/ContextMenu.vue'
 import { collectNoteIds } from '@/utils/tree'
+import { Search, X, FileText } from 'lucide-vue-next'
 import type { NoteSource } from '@/types'
 import type { TreeNode } from '@/utils/tree'
 
@@ -89,16 +112,45 @@ const debugInfo = ref('')
 const searchQuery = ref('')
 const contextMenuRef = ref<InstanceType<typeof ContextMenu>>()
 
-/** 实时过滤：文件名或路径匹配关键词 */
-const filteredNotes = computed(() => {
+/** 搜索结果：按文件名/路径/正文内容匹配，附带上下文片段 */
+interface SearchResult {
+  note: NoteSource
+  snippet: string
+}
+
+const searchResults = computed<SearchResult[]>(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return notes.value
-  return notes.value.filter(
-    (n) =>
-      n.fileName.toLowerCase().includes(q) ||
-      n.path.toLowerCase().includes(q)
-  )
+  if (!q) return []
+
+  return notes.value
+    .map((n) => {
+      const inName = n.fileName.toLowerCase().includes(q)
+      const inPath = n.path.toLowerCase().includes(q)
+      const contentIdx = n.content.toLowerCase().indexOf(q)
+
+      if (!inName && !inPath && contentIdx === -1) return null
+
+      // 提取包含关键词的内容片段（前后各 30 字）
+      let snippet = ''
+      if (contentIdx >= 0) {
+        const start = Math.max(0, contentIdx - 30)
+        const end = Math.min(n.content.length, contentIdx + q.length + 30)
+        snippet = (start > 0 ? '...' : '') + n.content.slice(start, end) + (end < n.content.length ? '...' : '')
+      } else if (inName || inPath) {
+        snippet = n.content.slice(0, 80) + (n.content.length > 80 ? '...' : '')
+      }
+
+      return { note: n, snippet }
+    })
+    .filter((r): r is SearchResult => r !== null)
 })
+
+/** 提取文件夹路径（去掉文件名） */
+function folderPath(fullPath: string): string {
+  const normalized = fullPath.replace(/\\/g, '/')
+  const lastSlash = normalized.lastIndexOf('/')
+  return lastSlash > 0 ? normalized.slice(0, lastSlash + 1) : ''
+}
 
 onMounted(async () => {
   await reloadNotes()
@@ -297,8 +349,8 @@ async function doDelete(ids: string[]) {
 .notes-search {
   display: flex;
   align-items: center;
-  margin: 0 @space-md @space-sm;
-  padding: @space-xs @space-sm;
+  margin: 0 @space-lg @space-sm;
+  padding: @space-xs @space-md;
   background: @color-surface;
   border: 1px solid transparent;
   border-radius: @radius-sm;
@@ -307,14 +359,14 @@ async function doDelete(ids: string[]) {
 
   &:focus-within {
     border-color: @color-accent;
+    background: @color-bg-card;
   }
 }
 
 .search-icon {
-  font-size: 14px;
+  color: @color-text-muted;
   flex-shrink: 0;
-  margin-right: @space-xs;
-  opacity: 0.6;
+  margin-right: @space-sm;
 }
 
 .search-input {
@@ -332,9 +384,10 @@ async function doDelete(ids: string[]) {
 }
 
 .search-clear {
-  font-size: 12px;
+  display: flex;
+  align-items: center;
   color: @color-text-muted;
-  padding: 2px 6px;
+  padding: 2px;
   border-radius: @radius-full;
   flex-shrink: 0;
 
@@ -347,8 +400,80 @@ async function doDelete(ids: string[]) {
 .search-hint {
   font-size: @font-size-xs;
   color: @color-text-muted;
-  padding: 0 @space-md @space-xs;
+  padding: 0 @space-lg @space-sm;
   flex-shrink: 0;
+}
+
+// ===== 搜索结果列表 =====
+.search-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 @space-lg;
+  -webkit-overflow-scrolling: touch;
+}
+
+.search-result-item {
+  display: block;
+  padding: @space-md;
+  margin-bottom: @space-xs;
+  background: @color-bg-card;
+  border: 1px solid @color-border;
+  border-radius: @radius-sm;
+  text-decoration: none;
+  transition: all @transition-fast;
+
+  &:hover {
+    border-color: @color-accent;
+    box-shadow: @shadow-card;
+  }
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  gap: @space-xs;
+  margin-bottom: @space-xs;
+}
+
+.result-icon {
+  color: @color-text-muted;
+  flex-shrink: 0;
+}
+
+.result-name {
+  font-size: @font-size-sm;
+  font-weight: 600;
+  color: @color-text-primary;
+  flex-shrink: 0;
+}
+
+.result-path {
+  font-size: 11px;
+  color: @color-text-muted;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.result-snippet {
+  font-size: @font-size-xs;
+  color: @color-text-secondary;
+  line-height: 1.6;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.search-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: @color-text-muted;
+  font-size: @font-size-sm;
 }
 
 // ===== 空状态 =====
