@@ -280,15 +280,18 @@ export const useCardStore = defineStore('card', () => {
     }
   }
 
-  // ===== 预热任务队列（限制并发，防止 API 429） =====
+  // ===== 后台预热任务队列（全局空闲时间执行，不依赖滑动） =====
   let prewarmQueue: Card[] = []
   let activePrewarmCount = 0
+  let prewarmBatchSize = 10
+  let prewarmRunning = false
   const MAX_PREWARM_CONCURRENCY = 1
 
   function drainPrewarmQueue() {
+    if (!prewarmRunning) return
+
     while (activePrewarmCount < MAX_PREWARM_CONCURRENCY && prewarmQueue.length > 0) {
       const card = prewarmQueue.shift()!
-      // 防止重复处理（可能在排队期间已被处理或正在加载中）
       if (card.aiGenerated || loadingCardIds.value.has(card.id)) continue
 
       activePrewarmCount++
@@ -296,28 +299,48 @@ export const useCardStore = defineStore('card', () => {
         .catch((e) => console.warn(`[JIT] 预热失败: ${card.id}`, e))
         .finally(() => {
           activePrewarmCount--
-          drainPrewarmQueue()
+          // 处理完一张后，延迟 500ms 再处理下一张，避免 API 突发
+          setTimeout(() => drainPrewarmQueue(), 500)
         })
+    }
+
+    // 队列为空且无活跃任务 → 结束本轮预热
+    if (activePrewarmCount === 0 && prewarmQueue.length === 0) {
+      prewarmRunning = false
+      console.log('[JIT] 后台预热队列已清空')
     }
   }
 
-  /**
-   * 后台预热：提前为队列中接下来的 N 张 pending 卡片调用 AI
-   *
-   * 使用任务队列保证最多并发 1 个请求，无论用户滑多快都不会触发 API 限流。
-   */
-  function prewarmCards(startIndex: number, count: number): void {
-    const targets = cards.value
-      .slice(startIndex, startIndex + count)
-      .filter((c) => !c.aiGenerated && !loadingCardIds.value.has(c.id))
-
-    for (const card of targets) {
-      // 避免重复入队
+  /** 重新填充队列（从 cards 中挑选所有未处理的 pending 卡片） */
+  function refillPrewarmQueue() {
+    const pending = cards.value.filter(
+      (c) => !c.aiGenerated && !loadingCardIds.value.has(c.id)
+    )
+    for (const card of pending) {
       if (!prewarmQueue.find((c) => c.id === card.id)) {
         prewarmQueue.push(card)
       }
     }
+  }
 
+  /**
+   * 启动后台预热：在全局空闲时，不阻塞 UI 地处理待出题卡片。
+   *
+   * 由 ReviewView onMounted 调用一次即可，不依赖滑动事件。
+   * 最多处理 batchSize 张（默认 10），并发 1，间隔 500ms。
+   */
+  function startBackgroundPrewarm(batchSize = 10): void {
+    if (prewarmRunning) return
+
+    prewarmBatchSize = batchSize
+    prewarmRunning = true
+
+    // 填充队列：取前 batchSize 张未处理卡片
+    refillPrewarmQueue()
+    const toProcess = prewarmQueue.splice(0, batchSize)
+    prewarmQueue = toProcess
+
+    console.log(`[JIT] 启动后台预热，队列 ${toProcess.length} 张卡片`)
     drainPrewarmQueue()
   }
 
@@ -340,6 +363,6 @@ export const useCardStore = defineStore('card', () => {
     reset,
     ensureCardsForNotes,
     processPendingCard,
-    prewarmCards,
+    startBackgroundPrewarm,
   }
 })

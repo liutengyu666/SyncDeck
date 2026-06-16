@@ -44,8 +44,10 @@ onMounted(async () => {
       // 已有 AI 生成的卡片，直接进入复习
       cardStore.loadCards(savedCards)
       loading.value = false
-      // 后台检查是否有新笔记需要创建 pending 卡片
-      checkNewNotes()
+      // 后台检查是否有新笔记需要创建 pending 卡片，然后启动预热
+      checkNewNotes().then(() => {
+        cardStore.startBackgroundPrewarm(10)
+      })
       return
     }
 
@@ -54,15 +56,13 @@ onMounted(async () => {
     notesExist.value = notes.length > 0
 
     if (notes.length > 0) {
-      // ensureCardsForNotes 会加载已有 pending 卡片 + 为新笔记创建 pending 卡片
-      // 卡片已直接加入 store 队列，无需再 loadCards
       const dailyLimit = settingsStore.settings.dailyNewCards || 20
       await cardStore.ensureCardsForNotes(
         notes.map(n => ({ id: n.id, fileName: n.fileName })),
         dailyLimit
       )
 
-      // 立即触发首张卡片的 AI 处理（后续卡片由 CardStack 的 watch 驱动）
+      // 立即触发首张卡片的 AI 处理
       if (cardStore.currentCard && !cardStore.currentCard.aiGenerated) {
         cardStore.processPendingCard(cardStore.currentCard)
       }
@@ -71,6 +71,9 @@ onMounted(async () => {
     }
 
     loading.value = false
+
+    // 启动后台预热队列：不阻塞 UI，静默处理前 10 张待出题卡片
+    cardStore.startBackgroundPrewarm(10)
   } catch (e) {
     console.warn('[ReviewView] 加载失败', e)
     loading.value = false

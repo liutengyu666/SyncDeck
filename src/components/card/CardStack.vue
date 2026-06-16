@@ -109,25 +109,13 @@ function handleKeydown(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', handleKeydown))
 onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 
-// ===== JIT 按需出题 + 后台预热 =====
-// 当切换到新卡片时：处理当前卡片 + 预热后两张
+// ===== JIT 按需出题（仅处理当前卡片，预热由 ReviewView 后台队列负责） =====
 watch(currentCard, (card) => {
   if (!card) return
 
-  // 当前卡片未处理 → 立即处理
+  // 当前卡片未处理 → 立即处理（骨架屏 + 实时调用）
   if (!card.aiGenerated && !cardStore.loadingCardIds.has(card.id)) {
     cardStore.processPendingCard(card)
-      .then(() => {
-        // 当前卡片处理完成后，预热接下来的 2 张
-        cardStore.prewarmCards(1, 2)
-      })
-      .catch(() => {
-        // 即使失败也尝试预热
-        cardStore.prewarmCards(1, 2)
-      })
-  } else if (card.aiGenerated) {
-    // 当前卡片已就绪，预热后续卡片
-    cardStore.prewarmCards(1, 2)
   }
 })
 
