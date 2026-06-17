@@ -67,6 +67,18 @@
         </button>
       </div>
 
+      <!-- 快捷键 -->
+      <button class="menu-item" @click="openModal('shortcuts')">
+        <div class="menu-icon menu-icon--shortcuts">
+          <Keyboard :size="20" :stroke-width="1.5" />
+        </div>
+        <div class="menu-text">
+          <span class="menu-title">快捷键</span>
+          <span class="menu-desc">键盘操作指南</span>
+        </div>
+        <ChevronRight :size="16" :stroke-width="1.5" class="menu-chevron" />
+      </button>
+
       <!-- 关于 -->
       <section class="about-section">
         <div class="menu-icon menu-icon--about">
@@ -268,6 +280,34 @@
         </div>
       </div>
     </ConfigModal>
+
+    <!-- ========================== -->
+    <!-- ===== 快捷键 Modal ===== -->
+    <!-- ========================== -->
+    <ConfigModal
+      :visible="activeModal === 'shortcuts'"
+      title="键盘快捷键"
+      @close="closeModal"
+      @save="closeModal"
+    >
+      <div class="shortcuts-list">
+        <div class="shortcut-row">
+          <kbd>Space</kbd><kbd>Enter</kbd><span>翻转卡片</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>1</kbd><span>遗忘</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>2</kbd><span>模糊</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>←</kbd><kbd>→</kbd><span>滑动切卡</span>
+        </div>
+        <div class="shortcut-row">
+          <span class="shortcut-desc">单击卡片正面翻转 · 滑动切卡</span>
+        </div>
+      </div>
+    </ConfigModal>
   </div>
 </template>
 
@@ -281,6 +321,7 @@ import {
   GitBranch,
   CalendarClock,
   Info,
+  Keyboard,
   ChevronRight,
   Plus,
   X,
@@ -495,6 +536,11 @@ function pathBasename(p: string): string {
 .menu-icon--about {
   background: rgba(138, 131, 119, 0.06);
   color: @color-text-muted;
+}
+
+.menu-icon--shortcuts {
+  background: rgba(107, 122, 101, 0.1);
+  color: @color-success;
 }
 
 .menu-text {
@@ -922,5 +968,40 @@ function pathBasename(p: string): string {
   &.sync-error {
     color: @color-danger;
   }
+}
+
+// ===== 快捷键列表 =====
+.shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: @space-sm;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+  padding: @space-sm 0;
+  font-size: @font-size-sm;
+  color: @color-text-secondary;
+
+  kbd {
+    display: inline-block;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-family: @font-family;
+    color: @color-text-primary;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: 4px;
+    min-width: 28px;
+    text-align: center;
+  }
+}
+
+.shortcut-desc {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding-top: @space-xs;
 }
 </style>

@@ -10,14 +10,6 @@
       <router-view />
     </main>
 
-    <!-- 底部操作区 -->
-    <div class="action-footer" v-if="route.name === 'review' && cardStore.currentCard">
-      <button class="btn-forget" @click="handleForget">
-        <RotateCcw :size="14" :stroke-width="1.5" />
-        <span>遗忘</span>
-      </button>
-    </div>
-
     <!-- 底部禅意导航栏 -->
     <nav class="tab-bar">
       <router-link to="/" class="tab-item" active-class="active">
@@ -38,27 +30,9 @@
 
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
-import { useCardStore } from '@/stores/card'
-import { BookHeart, Library, Settings2, RotateCcw } from 'lucide-vue-next'
-import type { ReviewRating, SwipeDirection } from '@/types'
+import { BookHeart, Library, Settings2 } from 'lucide-vue-next'
 
 const route = useRoute()
-const cardStore = useCardStore()
-
-function handleForget() {
-  if (cardStore.currentCard) {
-    const reviewResult = {
-      cardId: cardStore.currentCard.id,
-      rating: 1 as ReviewRating,
-      direction: 'left' as SwipeDirection,
-      timestamp: Date.now(),
-    }
-
-    // 修复：必须传入 reviewResult，Store 才会更新 FSRS 状态并持久化
-    cardStore.swipeCard('left', reviewResult)
-    cardStore.commitReview(reviewResult)
-  }
-}
 </script>
 
 <style lang="less" scoped>
@@ -96,38 +70,6 @@ function handleForget() {
 .app-main {
   flex: 1;
   overflow: hidden;
-}
-
-// ===== 底部操作区（极简遗忘按钮） =====
-.action-footer {
-  display: flex;
-  justify-content: center;
-  padding: @space-sm @space-lg @space-md;
-  flex-shrink: 0;
-  margin-top: -10px;
-}
-
-.btn-forget {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 20px;
-  border-radius: 100px;
-  background: rgba(168, 92, 80, 0.04);
-  border: 1px solid rgba(168, 92, 80, 0.15);
-  color: @color-danger;
-  font-size: 12px;
-  letter-spacing: 0.15em;
-  transition: all @transition-fast;
-
-  &:hover {
-    background: rgba(168, 92, 80, 0.08);
-    border-color: rgba(168, 92, 80, 0.25);
-  }
-
-  &:active {
-    transform: scale(0.95);
-  }
 }
 
 // ===== 底部禅意导航栏 =====

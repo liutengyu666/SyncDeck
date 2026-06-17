@@ -28,29 +28,12 @@
       </TransitionGroup>
     </div>
 
-    <!-- 进度 + 统计 -->
+    <!-- 进度 -->
     <div v-if="cards.length > 0" class="card-stack__progress">
       <div class="progress-bar">
         <div class="progress-fill" :style="{ width: progressPercent + '%' }" />
       </div>
       <span class="progress-text">{{ progressText }}</span>
-      <div class="stats-row">
-        <span v-if="streak > 0" class="stat-item" title="连续复习天数">
-          🔥 {{ streak }} 天
-        </span>
-        <span v-if="totalReviewed > 0" class="stat-item" title="掌握率">
-          📊 {{ retentionRate }}%
-        </span>
-      </div>
-    </div>
-
-    <!-- 快捷键提示 -->
-    <div v-if="cards.length > 0" class="card-stack__shortcuts">
-      <span class="shortcut-key"><kbd>Space</kbd> 翻转</span>
-      <span class="shortcut-key"><kbd>1</kbd> 遗忘</span>
-      <span class="shortcut-key"><kbd>2</kbd> 模糊</span>
-      <span class="shortcut-key"><kbd>3</kbd> 掌握</span>
-      <span class="shortcut-key"><kbd>← →</kbd> 滑动</span>
     </div>
   </div>
 </template>
@@ -63,7 +46,7 @@ import CardItem from './CardItem.vue'
 import type { SwipeDirection, ReviewRating } from '@/types'
 
 const cardStore = useCardStore()
-const { visibleCards, cards, currentCard, remaining, reviewedToday, streak, totalReviewed, retentionRate } =
+const { visibleCards, cards, currentCard, remaining, reviewedToday } =
   storeToRefs(cardStore)
 
 // ===== 键盘快捷键：provide/inject 桥接 CardItem.flip() =====
@@ -289,50 +272,4 @@ function handleFlip() {
   color: @color-text-muted;
 }
 
-.stats-row {
-  display: flex;
-  align-items: center;
-  gap: @space-md;
-  margin-top: 2px;
-}
-
-.stat-item {
-  font-size: @font-size-xs;
-  color: @color-text-muted;
-}
-
-// ===== 快捷键提示 =====
-.card-stack__shortcuts {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: @space-md;
-  flex-wrap: wrap;
-  padding: 0 @space-md @space-md;
-  opacity: 0.5;
-  transition: opacity @transition-fast;
-
-  &:hover {
-    opacity: 0.8;
-  }
-}
-
-.shortcut-key {
-  font-size: 11px;
-  color: @color-text-muted;
-  white-space: nowrap;
-
-  kbd {
-    display: inline-block;
-    padding: 1px 5px;
-    font-size: 10px;
-    font-family: @font-family;
-    color: @color-text-muted;
-    background: @color-surface;
-    border: 1px solid @color-border;
-    border-radius: 3px;
-    margin-right: 2px;
-    line-height: 1.4;
-  }
-}
 </style>

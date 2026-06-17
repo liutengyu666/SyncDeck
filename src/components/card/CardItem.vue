@@ -65,11 +65,9 @@
           </div>
         </div>
         <div class="card-actions">
-          <button class="btn-rating" @click="rate(1)">遗忘</button>
+          <button class="btn-rating" @pointerdown.stop @click="rate(1)">遗忘</button>
           <div class="action-divider"></div>
-          <button class="btn-rating" @click="rate(3)">模糊</button>
-          <div class="action-divider"></div>
-          <button class="btn-rating primary" @click="rate(5)">掌握</button>
+          <button class="btn-rating" @pointerdown.stop @click="rate(3)">模糊</button>
         </div>
       </template>
     </div>
@@ -439,7 +437,6 @@ function rate(rating: ReviewRating) {
   letter-spacing: 0.1em;
 
   &:hover { color: @color-text-primary; }
-  &.primary { color: @color-text-primary; font-weight: 600; }
 }
 
 .action-divider {
