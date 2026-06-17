@@ -126,12 +126,12 @@ export async function judgeAnswer(
 
 // ===== 出题 =====
 
-const GENERATE_SYSTEM_PROMPT = `You are a flashcard creator. Read the note and create 1 Q&A card testing the core concept.
-Rules:
-1. "q": A specific, answerable question about the key concept.
-2. "a": A concise, accurate answer.
-3. Output strictly in JSON: {"q": "...", "a": "..."}.
-4. All content MUST be in Simplified Chinese.`
+const GENERATE_SYSTEM_PROMPT = `你是一个优秀的出题助手。阅读以下笔记内容，生成一道用于复习的简答题。
+
+要求：
+- 题目考察对核心概念的理解，而非死记硬背
+- 答案简洁准确，包含关键信息
+- 只返回 JSON：{"q": "问题", "a": "答案"}`
 
 export async function generateQuestion(
   config: AIConfig,
