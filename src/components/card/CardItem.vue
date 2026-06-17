@@ -286,6 +286,20 @@ function rate(rating: ReviewRating) {
   &::-webkit-scrollbar-thumb { background: @color-border-hover; border-radius: 2px; }
 }
 
+// 背面内容较长需滚动时，justify-content: center 会导致顶部被裁切。
+// flex-start + 首个子元素 margin-top: auto（内容短时居中，长时可滚动）
+.back-content {
+  justify-content: flex-start;
+
+  > :first-child {
+    margin-top: auto;
+  }
+
+  > :last-child {
+    margin-bottom: auto;
+  }
+}
+
 // ===== 点睛之笔：图标、字体与分割线 =====
 .quote-icon {
   color: @color-border-hover;
