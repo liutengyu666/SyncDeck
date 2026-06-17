@@ -90,13 +90,51 @@
 
     <!-- 右键/长按菜单 -->
     <ContextMenu ref="contextMenuRef" />
+
+    <!-- 学习规划器弹窗 -->
+    <div v-if="showPlanner" class="planner-overlay" @click.self="showPlanner = false">
+      <div class="planner-card">
+        <div class="planner-icon">✨</div>
+        <h3 class="serif">导入完成</h3>
+        <p class="planner-subtitle">共提取 <strong>{{ newChunksCount }}</strong> 个核心考点</p>
+
+        <div class="planner-divider"></div>
+
+        <div class="plan-form">
+          <label>预计完成期限</label>
+          <div class="input-row">
+            <button class="btn-stepper" @click="targetDays = Math.max(1, targetDays - 1)">−</button>
+            <input
+              v-model.number="targetDays"
+              type="number"
+              min="1"
+              max="365"
+              class="days-input"
+            />
+            <button class="btn-stepper" @click="targetDays = Math.min(365, targetDays + 1)">+</button>
+            <span class="days-unit">天</span>
+          </div>
+        </div>
+
+        <div class="plan-result">
+          <span class="result-label">建议每日新学</span>
+          <span class="result-value">{{ recommendedDaily }} <small>个</small></span>
+        </div>
+
+        <button class="btn-confirm" @click="confirmPlan">确认规划，开始复习</button>
+        <button class="btn-skip" @click="showPlanner = false">跳过，使用默认设置</button>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { loadAllNotes, loadNotesTree, removeNotes } from '@/services/storage'
 import { importFolder } from '@/services/local-fs'
+import { chunkNote } from '@/services/chunker'
+import { useSettingsStore } from '@/stores/settings'
 import FileTree from '@/components/notes/FileTree.vue'
 import ContextMenu from '@/components/notes/ContextMenu.vue'
 import { collectNoteIds } from '@/utils/tree'
@@ -104,6 +142,7 @@ import { Search, X, FileText } from 'lucide-vue-next'
 import type { NoteSource } from '@/types'
 import type { TreeNode } from '@/utils/tree'
 
+const router = useRouter()
 const notes = ref<NoteSource[]>([])
 const importing = ref(false)
 const activeId = ref<string>()
@@ -111,6 +150,19 @@ const errorMsg = ref('')
 const debugInfo = ref('')
 const searchQuery = ref('')
 const contextMenuRef = ref<InstanceType<typeof ContextMenu>>()
+
+const settingsStore = useSettingsStore()
+
+// ===== 学习规划器状态 =====
+const showPlanner = ref(false)
+const newChunksCount = ref(0)
+const targetDays = ref(15)
+
+/** 实时计算每日建议新学量（向上取整） */
+const recommendedDaily = computed(() => {
+  if (targetDays.value <= 0) return newChunksCount.value
+  return Math.ceil(newChunksCount.value / targetDays.value)
+})
 
 /** 搜索结果：按文件名/路径/正文内容匹配，附带上下文片段 */
 interface SearchResult {
@@ -199,6 +251,22 @@ async function handleImport() {
     const imported = await importFolder()
     if (imported.length > 0) {
       notes.value = imported
+
+      // 本地运行分块器，统计实际知识点数量
+      let totalChunks = 0
+      for (const note of imported) {
+        const rawBody = note.rawBody || ''
+        if (rawBody) {
+          totalChunks += chunkNote(rawBody).length
+        }
+      }
+      // 兜底：如果分块结果为 0（rawBody 为空），按笔记数估算
+      if (totalChunks === 0) {
+        totalChunks = imported.length
+      }
+
+      newChunksCount.value = totalChunks
+      showPlanner.value = true
     } else {
       debugInfo.value = '未找到 .md 文件，请确认所选文件夹包含 Markdown 文件'
     }
@@ -208,6 +276,14 @@ async function handleImport() {
   } finally {
     importing.value = false
   }
+}
+
+/** 确认规划：写入设置，关闭弹窗 */
+function confirmPlan() {
+  settingsStore.updateSettings({
+    dailyNewCards: recommendedDaily.value,
+  })
+  showPlanner.value = false
 }
 
 // ===== 右键菜单 / 长按 =====
@@ -539,5 +615,195 @@ async function doDelete(ids: string[]) {
   overflow-y: auto;
   padding: 0 @space-xs @space-md;
   -webkit-overflow-scrolling: touch;
+}
+
+// ===== 学习规划器弹窗 =====
+.planner-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(247, 245, 240, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  animation: plannerFadeIn 0.3s ease;
+}
+
+@keyframes plannerFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.planner-card {
+  width: 320px;
+  background: #FEFDFC;
+  border: 1px solid @color-border;
+  border-radius: @radius-md;
+  box-shadow: 0 12px 48px rgba(58, 53, 47, 0.1);
+  padding: @space-xl @space-lg;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  .planner-icon {
+    font-size: 36px;
+    margin-bottom: @space-sm;
+  }
+
+  h3 {
+    font-size: @font-size-lg;
+    color: @color-text-primary;
+    margin-bottom: @space-xs;
+  }
+
+  .planner-subtitle {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+
+    strong {
+      color: @color-text-primary;
+      font-size: 18px;
+      font-weight: 700;
+    }
+  }
+}
+
+.planner-divider {
+  width: 40px;
+  height: 1px;
+  background: @color-border-hover;
+  margin: @space-lg 0;
+}
+
+.plan-form {
+  width: 100%;
+  text-align: left;
+  margin-bottom: @space-md;
+
+  label {
+    display: block;
+    font-size: @font-size-xs;
+    color: @color-text-muted;
+    margin-bottom: @space-sm;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .input-row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    background: @color-bg;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    overflow: hidden;
+  }
+
+  .btn-stepper {
+    width: 40px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    color: @color-text-secondary;
+    background: transparent;
+    transition: background @transition-fast;
+
+    &:hover {
+      background: @color-surface;
+    }
+
+    &:active {
+      background: @color-border;
+    }
+  }
+
+  .days-input {
+    flex: 1;
+    height: 44px;
+    font-size: 22px;
+    color: @color-text-primary;
+    font-weight: 700;
+    text-align: center;
+    background: transparent;
+    border: none;
+    border-left: 1px solid @color-border;
+    border-right: 1px solid @color-border;
+    outline: none;
+    font-family: 'Inter', sans-serif;
+
+    // 隐藏数字输入框的 spinner
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    -moz-appearance: textfield;
+  }
+
+  .days-unit {
+    padding: 0 @space-md;
+    color: @color-text-muted;
+    font-size: @font-size-sm;
+    flex-shrink: 0;
+  }
+}
+
+.plan-result {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-md 0 @space-xl;
+
+  .result-label {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+  }
+
+  .result-value {
+    font-size: 28px;
+    color: @color-accent;
+    font-weight: 700;
+    font-family: 'Inter', sans-serif;
+
+    small {
+      font-size: @font-size-xs;
+      font-weight: 400;
+      color: @color-text-muted;
+    }
+  }
+}
+
+.btn-confirm {
+  width: 100%;
+  padding: 12px;
+  background: @color-text-primary;
+  color: #FEFDFC;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  transition: transform @transition-fast;
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.btn-skip {
+  margin-top: @space-sm;
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding: @space-sm;
+  transition: color @transition-fast;
+
+  &:hover {
+    color: @color-text-secondary;
+  }
 }
 </style>
