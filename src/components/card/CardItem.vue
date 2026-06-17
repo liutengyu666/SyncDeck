@@ -29,10 +29,7 @@
         <Quote class="quote-icon" :size="28" :stroke-width="1" />
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
-        <button class="btn-flip-hint" @pointerdown.stop @click.stop="flip">
-          <RotateCcw :size="13" :stroke-width="1.5" />
-          <span>翻转查看答案</span>
-        </button>
+        <p class="card-hint">点击翻转 · 滑动切卡</p>
         <router-link
           v-if="card.noteFileName"
           :to="`/notes/${card.noteId}`"
@@ -81,7 +78,7 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, watch } from 'vue'
-import { Quote, FileText, RotateCcw, Sparkles } from 'lucide-vue-next'
+import { Quote, FileText, Sparkles } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
 import type { Card, ReviewRating, SwipeDirection } from '@/types'
@@ -193,12 +190,21 @@ function onPointerMove(e: PointerEvent) {
 function onPointerUp(_e: PointerEvent) {
   if (!isSwiping.value) return
   isSwiping.value = false
-  if (Math.abs(translateX.value) > SWIPE_THRESHOLD) {
+
+  const movedX = Math.abs(translateX.value)
+  const movedY = Math.abs(translateY.value)
+
+  if (movedX > SWIPE_THRESHOLD) {
+    // 滑动 → 切卡
     const direction: SwipeDirection = translateX.value > 0 ? 'right' : 'left'
-    // 无论左划右划都算掌握
     swipeOut.value = direction
     setTimeout(() => emit('swipe', direction, 5 as ReviewRating), 400)
+  } else if (movedX < 5 && movedY < 5) {
+    // 无位移点击 → 翻转
+    translateX.value = 0; translateY.value = 0; rotate.value = 0
+    flip()
   } else {
+    // 小幅拖动 → 回弹
     translateX.value = 0; translateY.value = 0; rotate.value = 0
   }
 }
@@ -360,25 +366,10 @@ function rate(rating: ReviewRating) {
   margin: 0;
 }
 
-.btn-flip-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: @space-xs;
-  padding: @space-xs @space-md;
+.card-hint {
   font-size: @font-size-xs;
   color: @color-text-muted;
-  background: transparent;
-  border: 1px solid @color-border;
-  border-radius: @radius-full;
   letter-spacing: 0.05em;
-  transition: all @transition-fast;
-  cursor: pointer;
-
-  &:hover {
-    color: @color-text-primary;
-    border-color: @color-border-hover;
-    background: @color-surface;
-  }
 }
 
 .card-source {
