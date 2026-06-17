@@ -29,11 +29,13 @@ function preprocessMarkdown(content: string): string {
   )
 
   // 2. Callouts: > [!type] 标题\n> 内容行
-  // type 可选，空括号 [!] 默认 info；图标由 CSS ::before 注入
-  // ⚡ 在回调内提前用 md 渲染内部 Markdown，输出紧凑无换行 HTML，
-  //    避免 markdown-it 二次解析 HTML 块时空行中断。
+  // 🌟 负向先行断言：匹配直到空行或下一个 Callout，完美包容 Obsidian"懒惰块引用"
+  //    (?!\r?\n\r?\n|^>\s*\[!) 逐字符检查：不消耗，只是"往前看一眼"
+  //    确保不会在行尾提前截断（$ 在 gm 模式下匹配行尾而非文末）
+  const calloutRegex = /^>\s*\[!(.*?)\](.*?)\r?\n((?:(?!\r?\n\r?\n|^>\s*\[!)[\s\S])*)/gm
+
   content = content.replace(
-    /^>\s*\[!(.*?)\](.*?)\n((?:>.*\n?)*)/gm,
+    calloutRegex,
     (_, typeStr: string, titleStr: string, bodyStr: string) => {
       const type = (typeStr.trim() || 'info').toLowerCase()
 
@@ -43,15 +45,15 @@ function preprocessMarkdown(content: string): string {
         title = type.charAt(0).toUpperCase() + type.slice(1)
       }
 
-      // 清除正文行首的 > 引用标记
+      // 清除正文行首可能存在的 > 引用标记（兼容写了 > 和没写 > 的行）
       const innerText = bodyStr.replace(/^>\s?/gm, '')
 
       // 提前渲染：标题用 renderInline（单行 inline），正文用 render（多段落块）
       const titleHtml = md.renderInline(title)
       const innerHtml = md.render(innerText)
 
-      // 紧凑拼接：去掉 div 间换行，杜绝 HTML 块解析空行中断
-      return `<div class="callout callout-${type}"><div class="callout-title">${titleHtml}</div><div class="callout-content">${innerHtml}</div></div>\n`
+      // 紧凑拼接，末尾 \n\n 防止吞噬后续正常段落
+      return `<div class="callout callout-${type}"><div class="callout-title">${titleHtml}</div><div class="callout-content">${innerHtml}</div></div>\n\n`
     }
   )
 

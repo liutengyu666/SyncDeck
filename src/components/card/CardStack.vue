@@ -119,14 +119,18 @@ const deckBaseCount = computed(() =>
 
 function deckPlateStyle(n: number) {
   const depth = visibleCards.value.length + n - 1
-  const offset = depth * 16
-  const scale = 1 - depth * 0.06
-  const tilt = (depth + 1) % 2 === 0 ? depth * 2 : depth * -2
-  const brightness = 1 - depth * 0.15
+
+  // 与 CardItem 保持完全一致的视觉参数
+  const yOffset = depth * 14
+  const scale = 1 - depth * 0.045
+  const rotations = [0, 1.2, -0.8, 0.5, -1]
+  const tilt = rotations[depth % rotations.length]
+  const alpha = 1 - depth * 0.15
+
   return {
-    transform: `translateY(${-offset}px) scale(${scale}) rotate(${tilt}deg)`,
-    filter: `brightness(${Math.max(0.1, brightness)})`,
-    zIndex: 10 - visibleCards.value.length - n,
+    transform: `translateY(${yOffset}px) scale(${scale}) rotate(${tilt}deg)`,
+    opacity: Math.max(0, alpha), // 限制最小透明度不为负数
+    zIndex: 10 - depth,
   }
 }
 
@@ -188,9 +192,10 @@ function handleFlip() {
   left: 0;
   width: 100%;
   height: 100%;
-  border-radius: @radius-lg;
+  border-radius: @radius-sm; // 修正：与真实的卡片圆角保持一致
   border: 1px solid @color-border;
   background: @color-bg-card;
+  box-shadow: @shadow-card; // 修正：加上阴影，才会有真正的层次感
   pointer-events: none;
   transition: all 350ms cubic-bezier(0.25, 0.8, 0.25, 1);
 }

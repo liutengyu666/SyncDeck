@@ -126,12 +126,18 @@ export async function judgeAnswer(
 
 // ===== 出题 =====
 
-const GENERATE_SYSTEM_PROMPT = `你是一个优秀的出题助手。阅读以下笔记内容，生成一道用于复习的简答题。
+const GENERATE_SYSTEM_PROMPT = `你是一个闪卡出题专家。我将给你一段从笔记中截取的片段（可能是一个子章节或段落）。
+请根据这段文本，生成【1道】最能考察这段核心内容的简答题。
 
-要求：
-- 题目考察对核心概念的理解，而非死记硬背
-- 答案简洁准确，包含关键信息
-- 只返回 JSON：{"q": "问题", "a": "答案"}`
+核心规则：
+1. 题目和答案必须完全来源于给定文本，严禁编造、推测或引入外部信息
+2. 答案必须能在原文中找到依据，控制在 150 字以内
+3. 如果这段文本全是目录、引用、废话、或没有明确的知识点，请将 question 返回为 null
+4. 题目考察对概念的理解，而非死记硬背
+
+只返回 JSON：
+- 有考点时：{"q": "问题", "a": "答案"}
+- 无考点时：{"q": null, "a": ""}`
 
 export async function generateQuestion(
   config: AIConfig,
@@ -139,6 +145,16 @@ export async function generateQuestion(
 ): Promise<AIGenerateResult> {
   const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent)
   const parsed = extractJSON(raw)
+
+  // question 为 null 表示 AI 判定此 chunk 无考点，调用方应静默丢弃
+  if (parsed.q === null || parsed.q === undefined) {
+    return {
+      question: null as any,
+      answer: '',
+      keySentences: [],
+      keywords: [],
+    }
+  }
 
   // 本地提取关键词，不再消耗 AI Token
   const rawAnswer = parsed.a || noteContent.slice(0, 200)
@@ -148,7 +164,7 @@ export async function generateQuestion(
     .slice(0, 5)
 
   return {
-    question: parsed.q || '请概括这段笔记的核心内容',
+    question: parsed.q || '请概括这段内容',
     answer: rawAnswer,
     keySentences: [],
     keywords,
@@ -157,11 +173,12 @@ export async function generateQuestion(
 
 // ===== AI 笔记摘要 =====
 
-const SUMMARY_SYSTEM_PROMPT = `You are a reading assistant. Summarize the note in 2-4 bullet points (100-200 chars total).
-Rules:
-1. Capture only the core ideas.
-2. Write plainly. No greetings, no filler.
-3. All output MUST be in Simplified Chinese.`
+const SUMMARY_SYSTEM_PROMPT = `你是一个阅读助手。请用 2-4 个要点总结以下笔记的核心内容（总计 100-200 字）。
+
+规则：
+1. 只提取笔记中的核心观点，不添加笔记中没有的信息
+2. 语言简洁，不要客套话
+3. 以 bullet list 格式输出`
 
 /**
  * 生成笔记的 AI 摘要

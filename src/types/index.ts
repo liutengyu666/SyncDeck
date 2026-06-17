@@ -31,6 +31,16 @@ export interface Card {
   keywords: string[]
   /** 来源笔记文件名（卡片上展示用，可点击跳转） */
   noteFileName?: string
+  /** 来源笔记路径（面包屑展示用，如 "notes/chapter1/topic.md"） */
+  notePath?: string
+  /** 分块文本（传给 AI 出题的片段，而非整篇笔记） */
+  chunk?: string
+  /** 分块序号（0-based，同一笔记的第几块） */
+  chunkIndex?: number
+  /** 该笔记的总分块数 */
+  totalChunks?: number
+  /** 分块标题路径（如 "第一章 > 1.1 什么是 X"，卡片正面展示） */
+  chunkHeading?: string
   /** 来源笔记的 AI 摘要（卡片背面展示，辅助理解上下文） */
   noteSummary?: string
   /** AI 生成的题目（可选，没有时 fallback 到手写字段） */
@@ -70,7 +80,7 @@ export interface AIJudgeResult {
 
 /** AI 出题返回 */
 export interface AIGenerateResult {
-  question: string
+  question: string | null
   answer: string
   /** 原文中的关键句子（用于高亮） */
   keySentences: string[]

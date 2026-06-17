@@ -38,7 +38,9 @@ export async function scanMarkdownFiles(
       } else if (entry.isFile && entry.name.endsWith('.md')) {
         try {
           const content = await readTextFile(fullPath)
-          results.push({ path: fullPath, content })
+          // 转为相对路径（相对于笔记根目录，面包屑展示用）
+          const relativePath = fullPath.replace(dirPath.replace(/\/$/, '') + '/', '')
+          results.push({ path: relativePath, content })
         } catch {
           console.warn(`Failed to read: ${fullPath}`)
         }

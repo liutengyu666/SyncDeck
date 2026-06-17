@@ -27,17 +27,35 @@
       <!-- 正常问题 -->
       <div v-else class="card-content">
         <Quote class="quote-icon" :size="28" :stroke-width="1" />
+        <!-- 分块标题路径 -->
+        <p v-if="card.chunkHeading" class="chunk-heading">
+          <FolderTree :size="12" :stroke-width="1.5" />
+          {{ card.chunkHeading }}
+        </p>
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
         <p class="card-hint">点击翻转 · 滑动切卡</p>
+      </div>
+      <!-- 来源面包屑（固定底部，永远可见） -->
+      <div
+        v-if="card.noteId"
+        class="card-source-footer"
+        @pointerdown.stop
+        @click.stop
+      >
         <router-link
-          v-if="card.noteFileName"
-          :to="`/notes/${card.noteId}`"
+          :to="`/notes/${encodeURIComponent(card.noteId)}`"
           class="card-source"
-          @click.stop
         >
           <FileText :size="11" :stroke-width="1.5" />
-          <span>{{ card.noteFileName }}</span>
+          <span class="breadcrumb-path">
+            <template v-for="(seg, i) in pathSegments" :key="i">
+              <span v-if="i > 0" class="breadcrumb-sep">/</span>
+              <span :class="i === pathSegments.length - 1 ? 'breadcrumb-last' : 'breadcrumb-seg'">
+                {{ seg }}
+              </span>
+            </template>
+          </span>
         </router-link>
       </div>
     </div>
@@ -76,7 +94,7 @@
 
 <script setup lang="ts">
 import { ref, computed, inject, watch } from 'vue'
-import { Quote, FileText, Sparkles } from 'lucide-vue-next'
+import { Quote, FileText, Sparkles, FolderTree } from 'lucide-vue-next'
 import { useCardStore } from '@/stores/card'
 import { scoreAnswer, type ScoreResult } from '@/services/scorer'
 import type { Card, ReviewRating, SwipeDirection } from '@/types'
@@ -92,6 +110,22 @@ const emit = defineEmits<{
 }>()
 
 const cardStore = useCardStore()
+
+/** 面包屑路径分段 */
+const pathSegments = computed(() => {
+  // notePath > noteFileName > 从 noteId 中提取（格式 local:path/to/file.md）
+  let raw = props.card.notePath || props.card.noteFileName || ''
+  if (!raw && props.card.noteId) {
+    const match = props.card.noteId.match(/^(?:local|github):(?:[^:]+[:/])?(.+)/)
+    raw = match ? match[1] : props.card.noteId
+  }
+  // 处理绝对路径：只取最后 3 段，避免显示 C:/Users/... 等系统路径
+  if (/^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith('/')) {
+    const segments = raw.split('/').filter(Boolean)
+    raw = segments.slice(-3).join('/')
+  }
+  return raw.split('/').filter(Boolean)
+})
 
 /** 当前卡片是否正在被 AI 处理 */
 const isLoading = computed(() => cardStore.loadingCardIds.has(props.card.id))
@@ -136,6 +170,7 @@ function labelFor(r: number): string {
 // ===== 3D 变换 =====
 const cardStyle = computed(() => {
   if (swipeOut.value) {
+    // 飞走动画保持不变
     const xDir = swipeOut.value === 'right' ? 1 : -1
     return {
       transform: `translate3d(${xDir * 800}px, ${translateY.value}px, 0) rotate(${xDir * 30}deg)`,
@@ -144,6 +179,7 @@ const cardStyle = computed(() => {
       zIndex: 100,
     }
   }
+
   if (isSwiping.value) {
     return {
       transform: `translate3d(${translateX.value}px, ${translateY.value}px, 0) rotate(${rotate.value}deg)`,
@@ -152,15 +188,24 @@ const cardStyle = computed(() => {
       zIndex: 100,
     }
   }
-  const yOffset = props.stackIndex * 16
-  const scale = 1 - props.stackIndex * 0.06
-  const tilt = props.stackIndex % 2 === 0 ? props.stackIndex * 2 : props.stackIndex * -2
-  const brightness = 1 - props.stackIndex * 0.15
+
+  // 🌟 核心美学优化：沉淀感、微缩放、极弱的自然旋转
+  // 预设几个极其微弱的自然旋转角度，取代机械的数学乘法，看起来更像随手放的纸堆
+  const rotations = [0, 1.2, -0.8, 0.5, -1]
+  const tilt = rotations[props.stackIndex % rotations.length]
+
+  // 改为正数 (props.stackIndex * 14)，让卡片向下堆叠
+  const yOffset = props.stackIndex * 14
+  // 缩放比例微调
+  const scale = 1 - props.stackIndex * 0.045
+  // 抛弃 brightness 变黑，改用透明度渐淡，保持纸张原本的洁白
+  const alpha = 1 - props.stackIndex * 0.15
+
   return {
     transform: props.stackIndex > 0
-      ? `translateY(${-yOffset}px) scale(${scale}) rotate(${tilt}deg)`
+      ? `translateY(${yOffset}px) scale(${scale}) rotate(${tilt}deg)`
       : 'translate3d(0, 0, 0)',
-    filter: props.stackIndex > 0 ? `brightness(${brightness})` : 'none',
+    opacity: props.stackIndex > 0 ? alpha : 1, // 越靠后的卡片越透明
     transition: 'all 350ms cubic-bezier(0.25, 0.8, 0.25, 1)',
     cursor: 'grab',
     zIndex: 10 - props.stackIndex,
@@ -278,7 +323,10 @@ function rate(rating: ReviewRating) {
   justify-content: center;
   text-align: center;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
+  overflow-wrap: break-word;
+  word-break: break-word;
 
   &::-webkit-scrollbar { width: 4px; }
   &::-webkit-scrollbar-thumb { background: @color-border-hover; border-radius: 2px; }
@@ -307,6 +355,22 @@ function rate(rating: ReviewRating) {
 
 .serif {
   font-family: @font-family-serif;
+}
+
+.chunk-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: @color-text-muted;
+  margin-bottom: @space-sm;
+  letter-spacing: 0.03em;
+  max-width: 320px;
+
+  svg {
+    flex-shrink: 0;
+    color: @color-border-hover;
+  }
 }
 
 .card-question {
@@ -385,11 +449,20 @@ function rate(rating: ReviewRating) {
   letter-spacing: 0.05em;
 }
 
+// ===== 来源面包屑（正面固定底部） =====
+.card-source-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: @space-sm @space-md;
+  border-top: 1px solid @color-border;
+  flex-shrink: 0;
+}
+
 .card-source {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: @space-sm;
   padding: 2px @space-sm;
   font-size: 11px;
   color: @color-text-muted;
@@ -397,11 +470,36 @@ function rate(rating: ReviewRating) {
   border-radius: @radius-sm;
   text-decoration: none;
   transition: all @transition-fast;
+  max-width: 100%;
+  overflow: hidden;
 
   &:hover {
     color: @color-text-secondary;
     background: @color-border;
   }
+}
+
+.breadcrumb-path {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb-sep {
+  margin: 0 1px;
+  color: @color-border-hover;
+  font-size: 10px;
+}
+
+.breadcrumb-seg {
+  color: @color-text-muted;
+}
+
+.breadcrumb-last {
+  color: @color-text-secondary;
+  font-weight: 500;
 }
 
 .card-highlight {

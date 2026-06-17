@@ -129,68 +129,106 @@ export const useCardStore = defineStore('card', () => {
     history.value = []
   }
 
-  // ===== JIT 懒加载出题 =====
+  // ===== JIT 懒加载出题（分块版） =====
 
   /**
-   * 确保笔记都有对应的卡片（未 AI 处理的卡片标记为 aiGenerated: false）
+   * 确保笔记都有对应的卡片：每篇笔记先本地按标题/高亮切块，
+   * 再为每个 Chunk 创建一张 pending 卡片，同源卡片自动错开 due 日期。
    *
-   * - 已存在 AI 生成卡片（aiGenerated: true）的笔记 → 跳过
-   * - 存在但 aiGenerated: false 的卡片 → 视为待处理，加入队列
-   * - 完全无卡片的笔记 → 创建 pending 卡片，受 dailyLimit 限制
+   * - 已有任意卡片（生成或待处理）的笔记 → 跳过
+   * - 无卡片的笔记 → 加载 rawBody → chunkNote → N 张 pending 卡片
    *
    * 返回本次新创建的 pending 卡片
    */
   async function ensureCardsForNotes(
-    notes: { id: string; fileName: string }[],
+    notes: { id: string; fileName: string; path: string }[],
     dailyLimit: number
   ): Promise<Card[]> {
-    const { loadAllCards } = await import('@/services/storage')
+    const { loadAllCards, loadNote } = await import('@/services/storage')
+    const { chunkNote } = await import('@/services/chunker')
 
     const existingCards = await loadAllCards()
 
-    // 分离已有 AI 卡片、已有 pending 卡片、和完全无卡片的笔记
-    const hasGeneratedCard = new Set<string>()
-    const hasPendingCard = new Set<string>()
-
+    // 已有任意卡片的笔记 → 跳过
+    const noteIdsWithCards = new Set<string>()
     for (const c of existingCards) {
-      if (c.aiGenerated) {
-        hasGeneratedCard.add(c.noteId)
-      } else if (c.noteId) {
-        hasPendingCard.add(c.noteId)
+      if (c.noteId) noteIdsWithCards.add(c.noteId)
+    }
+
+    // 已有 pending 卡片直接加入队列（不占 dailyLimit 配额）
+    const pendingCards = existingCards.filter((c) => !c.aiGenerated)
+
+    // 需要新建卡片的笔记：完全没有卡片的笔记
+    const notesNeedingCards = notes.filter((n) => !noteIdsWithCards.has(n.id))
+
+    const fsrs = createFSRSScheduler()
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const allNewCards: Card[] = []
+
+    for (const note of notesNeedingCards) {
+      // 达到每日上限 → 停止
+      if (allNewCards.length + pendingCards.length >= dailyLimit) break
+
+      try {
+        // 加载笔记的原始 Markdown 正文用于分块
+        const fullNote = await loadNote(note.id)
+        const rawBody = fullNote?.rawBody || ''
+        const noteSummary = fullNote?.aiSummary || ''
+
+        // 本地分块
+        const chunks = chunkNote(rawBody)
+
+        if (chunks.length === 0) {
+          // 分块后没有任何有效 chunk → 跳过这篇笔记
+          console.log(`[JIT] 笔记无有效内容，跳过: ${note.fileName}`)
+          continue
+        }
+
+        // 为每个 chunk 创建一张 pending 卡片，due 日期错开
+        for (let i = 0; i < chunks.length; i++) {
+          if (allNewCards.length + pendingCards.length >= dailyLimit) break
+
+          const chunk = chunks[i]
+          const fsrsState = fsrs.initFSRSState()
+          // 同源卡片错开 due：chunk 0 今天，chunk 1 明天，chunk 2 后天...
+          fsrsState.due = now + i * DAY_MS
+
+          allNewCards.push({
+            id: `card:${note.id}:${i}`,
+            noteId: note.id,
+            noteFileName: note.fileName,
+            notePath: note.path,
+            question: '',
+            answer: '',
+            keywords: [],
+            aiGenerated: false,
+            fsrsState,
+            createdAt: now,
+            chunk: chunk.text,
+            chunkIndex: i,
+            totalChunks: chunks.length,
+            chunkHeading: chunk.headingContext || undefined,
+            noteSummary,
+          })
+        }
+
+        if (chunks.length > 0) {
+          console.log(
+            `[JIT] 笔记分块完成: ${note.fileName} → ${chunks.length} 张卡片`
+          )
+        }
+      } catch (e) {
+        console.warn(`[JIT] 笔记分块失败，跳过: ${note.fileName}`, e)
       }
     }
 
-    // pending 卡片直接加入队列（不占 dailyLimit 配额，因为已经创建过了）
-    const pendingCards = existingCards.filter((c) => !c.aiGenerated)
-
-    // 需要新建卡片的笔记：既没有 generated 也没有 pending 的笔记
-    const notesNeedingCards = notes.filter(
-      (n) => !hasGeneratedCard.has(n.id) && !hasPendingCard.has(n.id)
-    )
-
-    // 每日新卡上限
-    const quota = Math.max(0, dailyLimit - pendingCards.length)
-    const toProcess = notesNeedingCards.slice(0, Math.max(0, quota))
-
-    const fsrs = createFSRSScheduler()
-    const newCards: Card[] = toProcess.map((note) => ({
-      id: `card:${note.id}`,
-      noteId: note.id,
-      noteFileName: note.fileName,
-      question: '',
-      answer: '',
-      keywords: [],
-      aiGenerated: false,
-      fsrsState: fsrs.initFSRSState(),
-      createdAt: Date.now(),
-    }))
-
-    if (newCards.length > 0) {
-      await persistCards(newCards)
+    if (allNewCards.length > 0) {
+      await persistCards(allNewCards)
     }
 
     // 将所有待处理卡片加入队列
-    const allPending = [...pendingCards, ...newCards]
+    const allPending = [...pendingCards, ...allNewCards]
     if (allPending.length > 0) {
       cards.value = [...cards.value, ...allPending].sort(
         (a, b) => a.fsrsState.due - b.fsrsState.due
@@ -201,9 +239,10 @@ export const useCardStore = defineStore('card', () => {
   }
 
   /**
-   * 按需处理一张 pending 卡片：调用 AI 出题 → 更新卡片 → 持久化
+   * 按需处理一张 pending 卡片：将卡片的 Chunk 文本发给 AI 出题 → 更新 → 持久化
    *
-   * 如果 AI 未配置或调用失败，自动降级为笔记首行/摘要卡片
+   * - 如果 AI 返回 question: null（chunk 无考点），静默删除卡片
+   * - 如果 AI 未配置或调用失败，降级为 chunk 文本首句
    */
   async function processPendingCard(card: Card): Promise<void> {
     // 防御：已处理过或正在处理中
@@ -213,18 +252,23 @@ export const useCardStore = defineStore('card', () => {
 
     try {
       const { useSettingsStore } = await import('@/stores/settings')
-      const { loadNote, updateCard } = await import('@/services/storage')
+      const { loadNote, updateCard, removeCard } = await import('@/services/storage')
       const settingsStore = useSettingsStore()
       const aiConfigured = !!settingsStore.settings.aiApiKey
 
+      // 加载笔记（用于回填旧卡片缺失的元信息 + 获取 chunk 文本）
       const note = await loadNote(card.noteId)
-      if (!note) throw new Error(`笔记不存在: ${card.noteId}`)
+
+      // 优先使用卡片的 chunk 文本，否则回退到整篇笔记
+      const sourceText = card.chunk || note?.content || ''
+      const noteSummary = card.noteSummary || note?.aiSummary || ''
+      // 回填旧卡片缺失的元信息字段
+      const noteFileName = card.noteFileName || note?.fileName || ''
+      const notePath = card.notePath || note?.path || ''
 
       let question = ''
       let answer = ''
       let keywords: string[] = []
-      let highlightSnippet = ''
-      let noteSummary = note.aiSummary || ''
 
       if (aiConfigured) {
         try {
@@ -235,22 +279,30 @@ export const useCardStore = defineStore('card', () => {
               baseUrl: settingsStore.settings.aiBaseUrl,
               model: settingsStore.settings.aiModel,
             },
-            note.content
+            sourceText
           )
+
+          // AI 判断此 chunk 无考点 → 静默删除
+          if (result.question === null || result.question === '') {
+            console.log(`[JIT] Chunk 无考点，静默删除: ${card.id}`)
+            cards.value = cards.value.filter((c) => c.id !== card.id)
+            await removeCard(card.id)
+            return
+          }
+
           question = result.question
           answer = result.answer
           keywords = result.keywords || []
-          highlightSnippet = result.keySentences?.[0]?.slice(0, 120) || ''
         } catch (e) {
-          console.warn(`[JIT] AI 出题失败，降级为笔记摘录: ${card.id}`, e)
-          const firstLine = note.content.split('\n')[0]?.trim()
-          question = firstLine || note.fileName.replace('.md', '')
-          answer = note.content.slice(0, 300).trim()
+          console.warn(`[JIT] AI 出题失败，降级为文本摘录: ${card.id}`, e)
+          const firstLine = sourceText.split('\n')[0]?.trim()
+          question = firstLine || '请概括这段内容'
+          answer = sourceText.slice(0, 300).trim()
         }
       } else {
-        const firstLine = note.content.split('\n')[0]?.trim()
-        question = firstLine || note.fileName.replace('.md', '')
-        answer = note.content.slice(0, 300).trim()
+        const firstLine = sourceText.split('\n')[0]?.trim()
+        question = firstLine || '请概括这段内容'
+        answer = sourceText.slice(0, 300).trim()
       }
 
       const updatedCard: Card = {
@@ -258,7 +310,8 @@ export const useCardStore = defineStore('card', () => {
         question,
         answer,
         keywords,
-        highlightSnippet,
+        noteFileName,
+        notePath,
         noteSummary,
         aiGenerated: true,
       }

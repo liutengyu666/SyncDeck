@@ -58,7 +58,7 @@ onMounted(async () => {
     if (notes.length > 0) {
       const dailyLimit = settingsStore.settings.dailyNewCards || 20
       await cardStore.ensureCardsForNotes(
-        notes.map(n => ({ id: n.id, fileName: n.fileName })),
+        notes.map(n => ({ id: n.id, fileName: n.fileName, path: n.path })),
         dailyLimit
       )
 
@@ -87,7 +87,7 @@ async function checkNewNotes() {
     if (notes.length === 0) return
     const dailyLimit = settingsStore.settings.dailyNewCards || 20
     await cardStore.ensureCardsForNotes(
-      notes.map(n => ({ id: n.id, fileName: n.fileName })),
+      notes.map(n => ({ id: n.id, fileName: n.fileName, path: n.path })),
       dailyLimit
     )
   } catch {
