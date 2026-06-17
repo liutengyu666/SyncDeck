@@ -108,6 +108,8 @@ export interface UserSettings {
   aiModel: string
   /** FSRS 每日目标新卡数 */
   dailyNewCards: number
+  /** 每组复习卡片数（存档点机制，默认 10） */
+  cardsPerGroup: number
   /** 目标掌握日期（考前冲刺模式，可选） */
   targetDate?: string
   /** 上次成功导入的本地路径（应用内部追踪，非用户可见） */

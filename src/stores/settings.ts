@@ -14,6 +14,7 @@ const DEFAULTS: UserSettings = {
   aiBaseUrl: 'https://api.deepseek.com',
   aiModel: 'deepseek-chat',
   dailyNewCards: 20,
+  cardsPerGroup: 10,
   targetDate: undefined,
   lastImportedPath: '',
 }
@@ -34,6 +35,7 @@ function loadSettings(): UserSettings {
       aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : DEFAULTS.aiBaseUrl,
       aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : DEFAULTS.aiModel,
       dailyNewCards: typeof parsed.dailyNewCards === 'number' ? parsed.dailyNewCards : DEFAULTS.dailyNewCards,
+      cardsPerGroup: typeof parsed.cardsPerGroup === 'number' ? parsed.cardsPerGroup : DEFAULTS.cardsPerGroup,
       targetDate: parsed.targetDate || undefined,
       lastImportedPath: typeof parsed.lastImportedPath === 'string' ? parsed.lastImportedPath : '',
     }

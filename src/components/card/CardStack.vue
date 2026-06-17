@@ -31,9 +31,25 @@
     <!-- 进度 -->
     <div v-if="cards.length > 0" class="card-stack__progress">
       <div class="progress-bar">
-        <div class="progress-fill" :style="{ width: progressPercent + '%' }" />
+        <div class="progress-fill" :style="{ width: groupProgressPercent + '%' }" />
       </div>
       <span class="progress-text">{{ progressText }}</span>
+    </div>
+
+    <!-- 组间休息弹窗 -->
+    <div v-if="showGroupBreak" class="break-overlay">
+      <div class="break-card">
+        <div class="break-icon">☕</div>
+        <h3 class="serif">本组完成</h3>
+        <p class="break-sub">
+          已连续复习 <strong>{{ cardStore.groupReviewed }}</strong> 张卡片
+        </p>
+        <div class="break-divider"></div>
+        <p class="break-hint">休息一下，准备好了再继续</p>
+        <button class="btn-continue" @click="cardStore.continueNextGroup()">
+          继续下一组
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -42,11 +58,13 @@
 import { computed, watch, ref, provide, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCardStore } from '@/stores/card'
+import { useSettingsStore } from '@/stores/settings'
 import CardItem from './CardItem.vue'
 import type { SwipeDirection, ReviewRating } from '@/types'
 
 const cardStore = useCardStore()
-const { visibleCards, cards, currentCard, remaining, reviewedToday } =
+const settingsStore = useSettingsStore()
+const { visibleCards, cards, currentCard, remaining, reviewedToday, groupReviewed, showGroupBreak } =
   storeToRefs(cardStore)
 
 // ===== 键盘快捷键：provide/inject 桥接 CardItem.flip() =====
@@ -102,14 +120,17 @@ watch(currentCard, (card) => {
   }
 })
 
-const progressPercent = computed(() => {
-  const total = reviewedToday.value + remaining.value
-  if (total === 0) return 0
-  return Math.round((reviewedToday.value / total) * 100)
+const groupSize = computed(() => settingsStore.settings.cardsPerGroup || 10)
+
+const groupProgressPercent = computed(() => {
+  if (groupSize.value === 0) return 0
+  return Math.min(100, Math.round((groupReviewed.value / groupSize.value) * 100))
 })
 
 const progressText = computed(() => {
-  return `今日 ${reviewedToday.value} / 剩余 ${remaining.value}`
+  const g = groupReviewed.value
+  const s = groupSize.value
+  return `组 ${g}/${s} · 今日 ${reviewedToday.value}`
 })
 
 /** 可见卡片背后显示几张"虚卡片"来体现堆叠厚度（最多 5 张，懒渲染） */
@@ -275,6 +296,88 @@ function handleFlip() {
 .progress-text {
   font-size: @font-size-xs;
   color: @color-text-muted;
+}
+
+// ===== 组间休息弹窗 =====
+.break-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(247, 245, 240, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  animation: breakFadeIn 0.35s ease;
+}
+
+@keyframes breakFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.break-card {
+  width: 280px;
+  background: #FEFDFC;
+  border: 1px solid @color-border;
+  border-radius: @radius-md;
+  box-shadow: 0 12px 48px rgba(58, 53, 47, 0.1);
+  padding: @space-xl @space-lg;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  .break-icon {
+    font-size: 40px;
+    margin-bottom: @space-sm;
+  }
+
+  h3 {
+    font-size: @font-size-lg;
+    color: @color-text-primary;
+    margin-bottom: @space-xs;
+  }
+
+  .break-sub {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+
+    strong {
+      color: @color-text-primary;
+      font-weight: 700;
+    }
+  }
+}
+
+.break-divider {
+  width: 40px;
+  height: 1px;
+  background: @color-border-hover;
+  margin: @space-md 0;
+}
+
+.break-hint {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  margin-bottom: @space-lg;
+}
+
+.btn-continue {
+  width: 100%;
+  padding: 12px;
+  background: @color-text-primary;
+  color: #FEFDFC;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  transition: transform @transition-fast;
+
+  &:active {
+    transform: scale(0.97);
+  }
 }
 
 </style>

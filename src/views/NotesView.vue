@@ -282,6 +282,7 @@ async function handleImport() {
 function confirmPlan() {
   settingsStore.updateSettings({
     dailyNewCards: recommendedDaily.value,
+    cardsPerGroup: recommendedDaily.value,
   })
   showPlanner.value = false
 }

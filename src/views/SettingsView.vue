@@ -61,7 +61,7 @@
           </div>
           <div class="menu-text">
             <span class="menu-title">复习节奏</span>
-            <span class="menu-desc">每日 {{ settingsStore.settings.dailyNewCards }} 张新卡片</span>
+            <span class="menu-desc">每日 {{ settingsStore.settings.dailyNewCards }} 张 · 每组 {{ settingsStore.settings.cardsPerGroup }} 张</span>
           </div>
           <ChevronRight :size="16" :stroke-width="1.5" class="menu-chevron" />
         </button>
@@ -277,6 +277,30 @@
         <div class="range-labels">
           <span>5</span>
           <span>200</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>每组卡片数（存档点）</label>
+        <p class="form-hint form-hint--block">
+          每复习完一组后弹出休息提示，像游戏关卡一样切割复习任务。
+        </p>
+        <div class="number-input-lg">
+          <button class="num-btn" @click="local.cardsPerGroup = Math.max(5, local.cardsPerGroup - 5)">−</button>
+          <span class="num-value">{{ local.cardsPerGroup }}</span>
+          <button class="num-btn" @click="local.cardsPerGroup = Math.min(50, local.cardsPerGroup + 5)">+</button>
+        </div>
+        <input
+          v-model.number="local.cardsPerGroup"
+          type="range"
+          min="5"
+          max="50"
+          step="5"
+          class="range-slider"
+        />
+        <div class="range-labels">
+          <span>5</span>
+          <span>50</span>
         </div>
       </div>
     </ConfigModal>

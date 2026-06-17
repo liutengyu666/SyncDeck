@@ -9,6 +9,10 @@ export const useCardStore = defineStore('card', () => {
   const history = ref<ReviewResult[]>([])
   /** 正在被 AI 处理的卡片 ID 集合（驱动骨架屏） */
   const loadingCardIds = ref<Set<string>>(new Set())
+  /** 当前组已复习数（存档点机制） */
+  const groupReviewed = ref(0)
+  /** 是否展示组间休息提示 */
+  const showGroupBreak = ref(false)
 
   // ===== 计算属性 =====
   /** 当前可见的卡片（Top 4，懒加载渲染） */
@@ -114,6 +118,15 @@ export const useCardStore = defineStore('card', () => {
         updateCard(updatedCard).catch(console.error)
       })
     }
+
+    // 存档点机制：每复习 N 张触发组间休息
+    groupReviewed.value++
+    import('@/stores/settings').then(({ useSettingsStore }) => {
+      const groupSize = useSettingsStore().settings.cardsPerGroup || 10
+      if (groupReviewed.value >= groupSize) {
+        showGroupBreak.value = true
+      }
+    })
   }
 
   /** 乐观更新：立即切卡，异步写入存储 */
@@ -398,10 +411,18 @@ export const useCardStore = defineStore('card', () => {
     drainPrewarmQueue()
   }
 
+  /** 继续下一组：重置存档点计数器 */
+  function continueNextGroup() {
+    groupReviewed.value = 0
+    showGroupBreak.value = false
+  }
+
   return {
     cards,
     history,
     loadingCardIds,
+    groupReviewed,
+    showGroupBreak,
     visibleCards,
     currentCard,
     remaining,
@@ -418,5 +439,6 @@ export const useCardStore = defineStore('card', () => {
     ensureCardsForNotes,
     processPendingCard,
     startBackgroundPrewarm,
+    continueNextGroup,
   }
 })
