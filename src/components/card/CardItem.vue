@@ -253,12 +253,13 @@ function rate(rating: ReviewRating) {
   background: @color-bg-card;
   border: 1px solid @color-border;
   box-shadow: @shadow-card;
-  /* 修复：transition 放在基础类上，保证翻转和翻回都有动画 */
+  // 始终保留 transition：前后都有显式 transform 值，不会触发初始动画
   transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .card-face--front {
   background: @color-bg-card-front;
+  transform: rotateY(0deg); // 显式初始值
 }
 .card-face--back {
   background: @color-bg-card-back;
