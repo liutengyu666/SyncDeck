@@ -324,6 +324,7 @@ export const useCardStore = defineStore('card', () => {
 
       // 始终持久化，防止用户快速滑动导致 AI 结果丢失
       await updateCard(updatedCard)
+      console.log(`[JIT] 卡片已持久化: ${updatedCard.id} aiGenerated=${updatedCard.aiGenerated} q=${updatedCard.question.slice(0, 30)}...`)
     } catch (e) {
       console.warn(`[JIT] 处理卡片失败: ${card.id}`, e)
     } finally {

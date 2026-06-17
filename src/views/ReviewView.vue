@@ -40,6 +40,12 @@ onMounted(async () => {
     const savedCards = await loadAllCards()
     const hasGeneratedCards = savedCards.some((c) => c.aiGenerated)
 
+    console.log(
+      `[ReviewView] 加载到 ${savedCards.length} 张卡片，` +
+      `aiGenerated=${savedCards.filter(c => c.aiGenerated).length}，` +
+      `pending=${savedCards.filter(c => !c.aiGenerated).length}`
+    )
+
     if (hasGeneratedCards) {
       // 已有 AI 生成的卡片，直接进入复习
       cardStore.loadCards(savedCards)
