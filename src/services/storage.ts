@@ -1,4 +1,5 @@
 import localForage from 'localforage'
+import { toRaw } from 'vue'
 import type { Card, ReviewResult, NoteSource } from '@/types'
 
 // ===== 初始化存储实例 =====
@@ -11,7 +12,7 @@ const reviewStore = localForage.createInstance({ name: 'syncedeck-reviews' })
 
 export async function saveCards(cards: Card[]): Promise<void> {
   for (const card of cards) {
-    await cardStore.setItem(card.id, card)
+    await cardStore.setItem(card.id, toRaw(card))
   }
 }
 
@@ -24,7 +25,7 @@ export async function loadAllCards(): Promise<Card[]> {
 }
 
 export async function updateCard(card: Card): Promise<void> {
-  await cardStore.setItem(card.id, card)
+  await cardStore.setItem(card.id, toRaw(card))
 }
 
 export async function removeCard(id: string): Promise<void> {
@@ -119,4 +120,17 @@ export async function clearAll(): Promise<void> {
   await cardStore.clear()
   await noteStore.clear()
   await reviewStore.clear()
+}
+
+/** 仅清除卡片和复习记录，保留笔记 */
+export async function clearCardsAndReviews(): Promise<void> {
+  await cardStore.clear()
+  await reviewStore.clear()
+  // 同步重置 Pinia 内存状态，防止跨路由的 store 单例保留旧数据
+  try {
+    const { useCardStore } = await import('@/stores/card')
+    useCardStore().reset()
+  } catch {
+    // 循环依赖保护：静默失败
+  }
 }

@@ -38,8 +38,11 @@ export async function scanMarkdownFiles(
       } else if (entry.isFile && entry.name.endsWith('.md')) {
         try {
           const content = await readTextFile(fullPath)
-          // 转为相对路径（相对于笔记根目录，面包屑展示用）
-          const relativePath = fullPath.replace(dirPath.replace(/\/$/, '') + '/', '')
+          // 转为相对路径：文件夹名 + 内部路径，如 Notes/CS/TCP.md
+          const dirBase = dirPath.replace(/\/$/, '')
+          const folderName = dirBase.split('/').pop() || 'notes'
+          const innerPath = fullPath.replace(dirBase + '/', '')
+          const relativePath = folderName + '/' + innerPath
           results.push({ path: relativePath, content })
         } catch {
           console.warn(`Failed to read: ${fullPath}`)
@@ -65,6 +68,11 @@ export async function importFolder(): Promise<NoteSource[]> {
 
   const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
   await saveNotes(notes)
+
+  // 同步更新 lastImportedPath，防止启动导入用旧路径覆盖
+  const { useSettingsStore } = await import('@/stores/settings')
+  useSettingsStore().updateSettings({ lastImportedPath: dirPath })
+
   return notes
 }
 

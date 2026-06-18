@@ -4,7 +4,9 @@
     <div v-if="cards.length === 0" class="card-stack__empty">
       <div class="empty-icon">📇</div>
       <p class="empty-title">暂无复习卡片</p>
-      <p class="empty-desc">导入 Markdown 笔记仓库或文件夹<br />SyncDeck 将自动生成复习卡片</p>
+      <p class="empty-desc">
+        导入 Markdown 笔记仓库或文件夹<br />SyncDeck 将自动生成复习卡片
+      </p>
     </div>
 
     <!-- 卡片栈 -->
@@ -31,7 +33,10 @@
     <!-- 进度 -->
     <div v-if="cards.length > 0" class="card-stack__progress">
       <div class="progress-bar">
-        <div class="progress-fill" :style="{ width: groupProgressPercent + '%' }" />
+        <div
+          class="progress-fill"
+          :style="{ width: groupProgressPercent + '%' }"
+        />
       </div>
       <span class="progress-text">{{ progressText }}</span>
     </div>
@@ -55,121 +60,134 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, ref, provide, onMounted, onUnmounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { useCardStore } from '@/stores/card'
-import { useSettingsStore } from '@/stores/settings'
-import CardItem from './CardItem.vue'
-import type { SwipeDirection, ReviewRating } from '@/types'
+import { computed, watch, ref, provide, onMounted, onUnmounted } from "vue";
+import { storeToRefs } from "pinia";
+import { useCardStore } from "@/stores/card";
+import { useSettingsStore } from "@/stores/settings";
+import CardItem from "./CardItem.vue";
+import type { SwipeDirection, ReviewRating } from "@/types";
 
-const cardStore = useCardStore()
-const settingsStore = useSettingsStore()
-const { visibleCards, cards, currentCard, remaining, reviewedToday, groupReviewed, showGroupBreak } =
-  storeToRefs(cardStore)
+const cardStore = useCardStore();
+const settingsStore = useSettingsStore();
+const {
+  visibleCards,
+  cards,
+  currentCard,
+  reviewedToday,
+  groupReviewed,
+  showGroupBreak,
+} = storeToRefs(cardStore);
 
 // ===== 键盘快捷键：provide/inject 桥接 CardItem.flip() =====
-const flipCurrent = ref<(() => void) | null>(null)
-provide('registerFlip', (fn: () => void) => {
-  flipCurrent.value = fn
-})
+const flipCurrent = ref<(() => void) | null>(null);
+provide("registerFlip", (fn: () => void) => {
+  flipCurrent.value = fn;
+});
 
 function handleKeydown(e: KeyboardEvent) {
-  if (!currentCard.value) return
+  if (!currentCard.value) return;
   // 避免在输入框中误触
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  )
+    return;
 
   switch (e.key) {
-    case ' ':
-    case 'Enter':
-      e.preventDefault()
-      flipCurrent.value?.()
-      break
-    case '1':
-      e.preventDefault()
-      handleSwipe('left', 1 as ReviewRating)
-      break
-    case '2':
-      e.preventDefault()
-      handleSwipe('left', 3 as ReviewRating)
-      break
-    case '3':
-      e.preventDefault()
-      handleSwipe('right', 5 as ReviewRating)
-      break
-    case 'ArrowLeft':
-      e.preventDefault()
-      handleSwipe('left', 1 as ReviewRating)
-      break
-    case 'ArrowRight':
-      e.preventDefault()
-      handleSwipe('right', 5 as ReviewRating)
-      break
+    case " ":
+    case "Enter":
+      e.preventDefault();
+      flipCurrent.value?.();
+      break;
+    case "1":
+      e.preventDefault();
+      handleSwipe("left", 1 as ReviewRating);
+      break;
+    case "2":
+      e.preventDefault();
+      handleSwipe("left", 3 as ReviewRating);
+      break;
+    case "3":
+      e.preventDefault();
+      handleSwipe("right", 5 as ReviewRating);
+      break;
+    case "ArrowLeft":
+      e.preventDefault();
+      handleSwipe("left", 1 as ReviewRating);
+      break;
+    case "ArrowRight":
+      e.preventDefault();
+      handleSwipe("right", 5 as ReviewRating);
+      break;
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
+onMounted(() => window.addEventListener("keydown", handleKeydown));
+onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 
 // ===== JIT 按需出题（仅处理当前卡片，预热由 ReviewView 后台队列负责） =====
 watch(currentCard, (card) => {
-  if (!card) return
+  if (!card) return;
 
   // 当前卡片未处理 → 立即处理（骨架屏 + 实时调用）
   if (!card.aiGenerated && !cardStore.loadingCardIds.has(card.id)) {
-    cardStore.processPendingCard(card)
+    cardStore.processPendingCard(card);
   }
-})
+});
 
-const groupSize = computed(() => settingsStore.settings.cardsPerGroup || 10)
+const groupSize = computed(() => settingsStore.settings.cardsPerGroup || 10);
 
 const groupProgressPercent = computed(() => {
-  if (groupSize.value === 0) return 0
-  return Math.min(100, Math.round((groupReviewed.value / groupSize.value) * 100))
-})
+  if (groupSize.value === 0) return 0;
+  return Math.min(
+    100,
+    Math.round((groupReviewed.value / groupSize.value) * 100),
+  );
+});
 
 const progressText = computed(() => {
-  const g = groupReviewed.value
-  const s = groupSize.value
-  return `组 ${g}/${s} · 今日 ${reviewedToday.value}`
-})
+  const g = groupReviewed.value;
+  const s = groupSize.value;
+  return `组 ${g}/${s} · 今日 ${reviewedToday.value}`;
+});
 
 /** 可见卡片背后显示几张"虚卡片"来体现堆叠厚度（最多 5 张，懒渲染） */
 const deckBaseCount = computed(() =>
-  Math.min(Math.max(cards.value.length - visibleCards.value.length, 0), 5)
-)
+  Math.min(Math.max(cards.value.length - visibleCards.value.length, 0), 5),
+);
 
 function deckPlateStyle(n: number) {
-  const depth = visibleCards.value.length + n - 1
+  const depth = visibleCards.value.length + n - 1;
 
   // 与 CardItem 保持完全一致的视觉参数
-  const yOffset = depth * 14
-  const scale = 1 - depth * 0.045
-  const rotations = [0, 1.2, -0.8, 0.5, -1]
-  const tilt = rotations[depth % rotations.length]
-  const alpha = 1 - depth * 0.15
+  const yOffset = depth * 14;
+  const scale = 1 - depth * 0.045;
+  const rotations = [0, 1.2, -0.8, 0.5, -1];
+  const tilt = rotations[depth % rotations.length];
+  const alpha = 1 - depth * 0.15;
 
   return {
     transform: `translateY(${yOffset}px) scale(${scale}) rotate(${tilt}deg)`,
     opacity: Math.max(0, alpha), // 限制最小透明度不为负数
     zIndex: 10 - depth,
-  }
+  };
 }
 
 function handleSwipe(direction: SwipeDirection, rating: ReviewRating) {
-  if (!currentCard.value) return
+  if (!currentCard.value) return;
 
   const reviewResult = {
     cardId: currentCard.value.id,
     rating,
     direction,
     timestamp: Date.now(),
-  }
+  };
 
   // 修复：必须传入 reviewResult，Store 才会更新 FSRS 状态并持久化
-  cardStore.swipeCard(direction, reviewResult)
+  cardStore.swipeCard(direction, reviewResult);
 
   // 后台写入复习记录
-  cardStore.commitReview(reviewResult)
+  cardStore.commitReview(reviewResult);
 }
 
 function handleFlip() {
@@ -178,7 +196,7 @@ function handleFlip() {
 </script>
 
 <style lang="less" scoped>
-@import '@/styles/variables.less';
+@import "@/styles/variables.less";
 
 .card-stack {
   position: relative;
@@ -313,13 +331,17 @@ function handleFlip() {
 }
 
 @keyframes breakFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .break-card {
   width: 280px;
-  background: #FEFDFC;
+  background: #fefdfc;
   border: 1px solid @color-border;
   border-radius: @radius-md;
   box-shadow: 0 12px 48px rgba(58, 53, 47, 0.1);
@@ -368,7 +390,7 @@ function handleFlip() {
   width: 100%;
   padding: 12px;
   background: @color-text-primary;
-  color: #FEFDFC;
+  color: #fefdfc;
   border-radius: @radius-sm;
   font-size: @font-size-sm;
   font-weight: 500;
@@ -379,5 +401,4 @@ function handleFlip() {
     transform: scale(0.97);
   }
 }
-
 </style>

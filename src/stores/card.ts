@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import type { Card, ReviewResult, SwipeDirection } from '@/types'
 import { createFSRSScheduler } from '@/services/fsrs'
+import { saveCards, loadAllCards, loadNote, updateCard, removeCard, saveReview } from '@/services/storage'
+import { chunkNote } from '@/services/chunker'
+import { generateQuestion } from '@/services/ai'
+import { useSettingsStore } from '@/stores/settings'
 
 export const useCardStore = defineStore('card', () => {
   // ===== 状态 =====
@@ -89,7 +93,6 @@ export const useCardStore = defineStore('card', () => {
 
   /** 持久化卡片到 IndexedDB */
   async function persistCards(cardList?: Card[]) {
-    const { saveCards } = await import('@/services/storage')
     await saveCards(cardList || cards.value)
   }
 
@@ -97,41 +100,37 @@ export const useCardStore = defineStore('card', () => {
   function swipeCard(direction: SwipeDirection, result?: ReviewResult) {
     if (cards.value.length === 0) return
 
+    // 存档点预判：先把 break 设好再切卡，避免下一张卡片短暂闪现
+    const groupSize = useSettingsStore().settings.cardsPerGroup || 10
+    if (groupReviewed.value + 1 >= groupSize) {
+      showGroupBreak.value = true
+    }
+
     const [swiped, ...rest] = cards.value
     cards.value = rest
 
     if (result) {
       history.value.push(result)
 
-      // 修复：无论左右划，都必须根据 FSRS 计算并更新卡片的新记忆周期
+      // FSRS 调度：计算卡片的新记忆周期
       const fsrs = createFSRSScheduler()
       const updatedCard = fsrs.schedule(swiped, result.rating)
 
-      // 左滑（遗忘）：重新插入今天队列的较后位置
+      // 左滑（遗忘）：重新插入队列末尾
       if (direction === 'left') {
         cards.value.push(updatedCard)
         cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
       }
 
-      // 修复：异步持久化卡片的最新 FSRS 状态到 IndexedDB
-      import('@/services/storage').then(({ updateCard }) => {
-        updateCard(updatedCard).catch(console.error)
-      })
+      // 异步持久化（fire-and-forget，不阻塞 UI）
+      updateCard(updatedCard).catch(console.error)
     }
 
-    // 存档点机制：每复习 N 张触发组间休息
     groupReviewed.value++
-    import('@/stores/settings').then(({ useSettingsStore }) => {
-      const groupSize = useSettingsStore().settings.cardsPerGroup || 10
-      if (groupReviewed.value >= groupSize) {
-        showGroupBreak.value = true
-      }
-    })
   }
 
   /** 乐观更新：立即切卡，异步写入存储 */
   async function commitReview(result: ReviewResult) {
-    const { saveReview } = await import('@/services/storage')
     // 后台写入 IndexedDB（fire-and-forget）
     saveReview(result).catch(console.error)
   }
@@ -157,9 +156,6 @@ export const useCardStore = defineStore('card', () => {
     notes: { id: string; fileName: string; path: string }[],
     dailyLimit: number
   ): Promise<Card[]> {
-    const { loadAllCards, loadNote } = await import('@/services/storage')
-    const { chunkNote } = await import('@/services/chunker')
-
     const existingCards = await loadAllCards()
 
     // 已有任意卡片的笔记 → 跳过
@@ -240,8 +236,9 @@ export const useCardStore = defineStore('card', () => {
       await persistCards(allNewCards)
     }
 
-    // 将所有待处理卡片加入队列
-    const allPending = [...pendingCards, ...allNewCards]
+    // 将所有待处理卡片加入队列（按 ID 去重，防止与已有卡片重复）
+    const existingIds = new Set(cards.value.map((c) => c.id))
+    const allPending = [...pendingCards, ...allNewCards].filter((c) => !existingIds.has(c.id))
     if (allPending.length > 0) {
       cards.value = [...cards.value, ...allPending].sort(
         (a, b) => a.fsrsState.due - b.fsrsState.due
@@ -264,8 +261,6 @@ export const useCardStore = defineStore('card', () => {
     loadingCardIds.value = new Set([...loadingCardIds.value, card.id])
 
     try {
-      const { useSettingsStore } = await import('@/stores/settings')
-      const { loadNote, updateCard, removeCard } = await import('@/services/storage')
       const settingsStore = useSettingsStore()
       const aiConfigured = !!settingsStore.settings.aiApiKey
 
@@ -279,20 +274,28 @@ export const useCardStore = defineStore('card', () => {
       const noteFileName = card.noteFileName || note?.fileName || ''
       const notePath = card.notePath || note?.path || ''
 
+      // 组装 Prompt：只给文件名做语境，不给章节标题（防止 AI 懒到直接改写标题）
+      const promptContext = `【所属文件】：${noteFileName}
+【片段内容】：
+${sourceText}`
+
+      // 🔍 诊断日志：打印发给 AI 的完整内容（截取前 200 字）
+      console.log(`[JIT] 发给 AI 的内容（${sourceText.length}字）: ${promptContext.slice(0, 200)}...`)
+      console.log(`[JIT] AI 是否配置: ${aiConfigured}, 卡片状态 aiGenerated=${card.aiGenerated}`)
+
       let question = ''
       let answer = ''
       let keywords: string[] = []
 
       if (aiConfigured) {
         try {
-          const { generateQuestion } = await import('@/services/ai')
           const result = await generateQuestion(
             {
               apiKey: settingsStore.settings.aiApiKey,
               baseUrl: settingsStore.settings.aiBaseUrl,
               model: settingsStore.settings.aiModel,
             },
-            sourceText
+            promptContext
           )
 
           // AI 判断此 chunk 无考点 → 静默删除
@@ -306,20 +309,21 @@ export const useCardStore = defineStore('card', () => {
           question = result.question
           answer = result.answer
           keywords = result.keywords || []
+          console.log(`[JIT] AI 返回成功: q="${question.slice(0, 60)}..." a="${answer.slice(0, 60)}..."`)
         } catch (e) {
-          console.warn(`[JIT] AI 出题失败，降级为文本摘录: ${card.id}`, e)
-          const firstLine = sourceText.split('\n')[0]?.trim()
-          question = firstLine || '请概括这段内容'
-          answer = sourceText.slice(0, 300).trim()
+          console.warn(`[JIT] AI 调用异常，降级: ${card.id}`, e)
+          // 降级：明确标记为 AI 失败，不把 chunk 原文伪装成题目
+          question = '⚠️ AI 出题失败'
+          answer = '请在设置页检查 API Key 和网络连接后，删除旧卡片并重新生成。\n\n---\n原始笔记片段：\n' + sourceText.slice(0, 200).trim()
         }
       } else {
-        const firstLine = sourceText.split('\n')[0]?.trim()
-        question = firstLine || '请概括这段内容'
-        answer = sourceText.slice(0, 300).trim()
+        // AI 未配置：保留清晰的状态提示，不用 chunk 原文冒充题目
+        question = '⚙️ 请配置 AI API Key'
+        answer = '前往「设置 → AI 出题」填写 DeepSeek API Key 后，删除旧卡片重新生成即可自动出题。\n\n---\n笔记片段预览：\n' + sourceText.slice(0, 200).trim()
       }
 
       const updatedCard: Card = {
-        ...card,
+        ...toRaw(card),
         question,
         answer,
         keywords,
@@ -339,7 +343,21 @@ export const useCardStore = defineStore('card', () => {
       await updateCard(updatedCard)
       console.log(`[JIT] 卡片已持久化: ${updatedCard.id} aiGenerated=${updatedCard.aiGenerated} q=${updatedCard.question.slice(0, 30)}...`)
     } catch (e) {
-      console.warn(`[JIT] 处理卡片失败: ${card.id}`, e)
+      // 外层兜底：持久化失败等极端情况 → 标记为失败，不伪装成正常卡片
+      console.warn(`[JIT] 处理卡片致命错误，降级: ${card.id}`, e)
+      const sourceText = card.chunk || ''
+      const fallbackQuestion = '⚠️ 卡片处理异常'
+      const fallbackAnswer = '请删除此卡片后重试。\n\n笔记片段：\n' + sourceText.slice(0, 200).trim()
+
+      const idx = cards.value.findIndex((c) => c.id === card.id)
+      if (idx >= 0) {
+        cards.value[idx] = {
+          ...cards.value[idx],
+          question: fallbackQuestion,
+          answer: fallbackAnswer,
+          aiGenerated: true,
+        }
+      }
     } finally {
       loadingCardIds.value = new Set(
         [...loadingCardIds.value].filter((id) => id !== card.id)
@@ -350,7 +368,6 @@ export const useCardStore = defineStore('card', () => {
   // ===== 后台预热任务队列（全局空闲时间执行，不依赖滑动） =====
   let prewarmQueue: Card[] = []
   let activePrewarmCount = 0
-  let prewarmBatchSize = 10
   let prewarmRunning = false
   const MAX_PREWARM_CONCURRENCY = 1
 
@@ -399,7 +416,6 @@ export const useCardStore = defineStore('card', () => {
   function startBackgroundPrewarm(batchSize = 10): void {
     if (prewarmRunning) return
 
-    prewarmBatchSize = batchSize
     prewarmRunning = true
 
     // 填充队列：取前 batchSize 张未处理卡片

@@ -18,13 +18,15 @@ async function callAI(
   config: AIConfig,
   systemPrompt: string,
   userPrompt: string,
-  retries = 2
+  retries = 2,
+  temperature = 0.3
 ): Promise<string> {
   let lastError: Error | null = null
 
   for (let i = 0; i <= retries; i++) {
     try {
-      const response = await fetch(`${config.baseUrl}/v1/chat/completions`, {
+      const baseUrl = config.baseUrl.replace(/\/+$/, '')
+      const response = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -36,7 +38,7 @@ async function callAI(
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
           ],
-          temperature: 0.3,
+          temperature,
           max_tokens: 2000,
         }),
       })
@@ -126,25 +128,53 @@ export async function judgeAnswer(
 
 // ===== 出题 =====
 
-const GENERATE_SYSTEM_PROMPT = `你是一个闪卡出题专家。我将给你一段从笔记中截取的片段（可能是一个子章节或段落）。
-请根据这段文本，生成【1道】最能考察这段核心内容的简答题。
+const GENERATE_SYSTEM_PROMPT = `你是一个闪卡出题专家。根据笔记片段出1道简答题。
 
-核心规则：
-1. 题目和答案必须完全来源于给定文本，严禁编造、推测或引入外部信息
-2. 答案必须能在原文中找到依据，控制在 150 字以内
-3. 如果这段文本全是目录、引用、废话、或没有明确的知识点，请将 question 返回为 null
-4. 题目考察对概念的理解，而非死记硬背
+## 核心原则：问题必须让人思考，不能让人背诵
+
+针对不同文本类型，出题策略如下：
+- 文本是"步骤/列表"→ 追问某一步为什么存在、跳过它会怎样
+- 文本是"定义/概念"→ 追问这个概念解决了什么问题、如果不这样会怎样
+- 文本是"原因/解释"→ 追问更深层的机制、或换个场景还成立吗
+- 文本是"对比表格"→ 追问某个差异的深层原因，不要直接问区别
+- 文本是"注意事项/警告"→ 追问违反的后果或实际案例
+
+## 反例（绝对不要这样出）
+❌ 文本讲"三次握手步骤"→ 问"三次握手的步骤是什么？"
+❌ 文本讲"为什么不是两次"→ 问"为什么需要三次握手？"
+❌ 文本讲"UDP特点"→ 问"UDP有哪些特点？"
+❌ 文本讲"TCP vs UDP对比表"→ 问"TCP和UDP的区别？"
+✅ 问了"为什么第三次握手可以携带数据但前两次不行？"（追问步骤中的特殊点）
+✅ 问了"半开连接攻击能通过两次握手完全防范吗？"（追问解释的边界）
+✅ 问了"如果视频通话改用TCP，用户体验会发生什么变化？"（追问概念的推论）
+
+## 技术要求
+1. 问题措辞本身不能包含答案关键词
+2. 答案≤150字，必须在原文中有依据
+3. 无独立知识点的纯过渡文本，question 返回 null
+
+## 铁律（违反会导致解析失败）
+- 你的完整回复必须是一个裸 JSON 对象，不能有任何前缀、后缀、解释、markdown 标记
+- 不要写"好的，这是问题："之类的引导语
+- 不要用 \`\`\`json 代码块包裹
+- 回复的第一个字符必须是 {，最后一个字符必须是 }
 
 只返回 JSON：
-- 有考点时：{"q": "问题", "a": "答案"}
-- 无考点时：{"q": null, "a": ""}`
+{"q": "问题", "a": "答案"}
+{"q": null, "a": ""}`
 
 export async function generateQuestion(
   config: AIConfig,
   noteContent: string
 ): Promise<AIGenerateResult> {
-  const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent)
-  const parsed = extractJSON(raw)
+  const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent, 2, 0.2)
+  let parsed: any
+  try {
+    parsed = extractJSON(raw)
+  } catch (e) {
+    console.error('[AI] JSON 解析失败，原始返回值:', raw.slice(0, 500))
+    throw e
+  }
 
   // question 为 null 表示 AI 判定此 chunk 无考点，调用方应静默丢弃
   if (parsed.q === null || parsed.q === undefined) {

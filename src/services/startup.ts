@@ -1,6 +1,6 @@
 import { useSettingsStore } from '@/stores/settings'
 import { importFolderFromPath } from './local-fs'
-import { loadAllNotes } from './storage'
+import { loadAllNotes, clearCardsAndReviews } from './storage'
 import { cloneRepo } from './git'
 
 /**
@@ -45,11 +45,12 @@ async function importFromLocal(
     console.log('[SyncDeck] 笔记路径未变化但缓存为空，重新导入')
   }
 
-  // 路径发生变化 → 需要导入
+  // 路径发生变化 → 清除旧卡片 + 重新导入
   if (lastImportedPath !== localNotePath) {
     console.log(
-      `[SyncDeck] 笔记路径变化: "${lastImportedPath}" → "${localNotePath}"，开始导入`
+      `[SyncDeck] 笔记路径变化: "${lastImportedPath}" → "${localNotePath}"，清除旧卡片并重新导入`
     )
+    await clearCardsAndReviews()
   }
 
   try {

@@ -40,12 +40,14 @@ The content is organized as follows:
 </file_summary>
 
 <directory_structure>
+.github/workflows/release.yml
 .gitignore
 index.html
 package.json
 public/favicon.svg
 public/icons.svg
 README.md
+scripts/test-ai-quality.ts
 src-tauri/.gitignore
 src-tauri/build.rs
 src-tauri/capabilities/default.json
@@ -79,9 +81,11 @@ src/components/notes/FileTree.vue
 src/components/notes/TreeNode.vue
 src/components/settings/ConfigModal.vue
 src/components/settings/SettingsPanel.vue
+src/env.d.ts
 src/main.ts
 src/router/index.ts
 src/services/ai.ts
+src/services/chunker.ts
 src/services/fsrs.ts
 src/services/git.ts
 src/services/local-fs.ts
@@ -108,6 +112,346 @@ vite.config.ts
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path=".github/workflows/release.yml">
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'SyncDeck ${{ github.ref_name }}'
+          releaseBody: 'See the assets to download this version.'
+          releaseDraft: true
+          prerelease: false
+</file>
+
+<file path="scripts/test-ai-quality.ts">
+/**
+ * AI 出题质量测试脚本
+ *
+ * 用法：npx tsx scripts/test-ai-quality.ts
+ * 需要先设置环境变量：DEEPSEEK_API_KEY
+ *
+ * 用一篇真实笔记跑分块→AI 完整链路，打印每一步的输入输出。
+ */
+
+// ===== 模拟一篇典型笔记（包含标题层级、callout、加粗、列表等） =====
+const SAMPLE_NOTE = `## TCP 三次握手
+
+TCP 建立连接需要经过**三次握手**，这是为了确保通信双方都能正常收发数据。
+如果不经过三次握手，通信双方无法确认彼此的收发能力。
+
+> [!summary] 三次握手核心要点
+> 三次握手的本质是通过三次报文交换，确认双方的收发能力。
+
+### 握手过程
+
+第一次：客户端发送 SYN 报文，进入 SYN_SENT 状态。
+第二次：服务端回复 SYN-ACK 报文，进入 SYN_RCVD 状态。
+第三次：客户端回复 ACK 报文，双方进入 ESTABLISHED 状态。
+
+==关键点==：第三次握手可以携带数据，前两次不行。这是因为前两次握手时连接尚未建立，携带数据没有意义。
+
+### 为什么不是两次？
+
+如果只有两次握手，服务端无法确认客户端的接收能力是否正常。
+考虑一种情况：客户端发送的 SYN 报文在网络中滞留了很久，
+客户端已经放弃连接，但服务端收到后回复 SYN-ACK 并分配资源——这就是**半开连接攻击**的雏形。
+
+> [!warning] 安全风险
+> SYN Flood 攻击正是利用了两次握手的缺陷，通过发送大量伪造的 SYN 报文耗尽服务端资源。
+
+\`\`\`python
+# 模拟服务端处理连接请求
+def handle_connection(syn_packet):
+    # 分配资源前应先验证客户端真实性
+    if not validate_client(syn_packet.source_ip):
+        return
+
+    connection = allocate_buffer()
+    send_syn_ack(connection, syn_packet)
+
+    # 等待 ACK 确认
+    ack = wait_for_ack(connection, timeout=30)
+    if ack is None:
+        release_buffer(connection)
+\`\`\`
+
+## UDP 协议
+
+UDP 是无连接的传输层协议，不保证可靠交付。它的==最大优势是低延迟==，
+适合视频通话、在线游戏等实时场景。
+
+UDP 报文头部只有 8 字节（TCP 需要 20 字节），没有拥塞控制。
+这意味着 UDP 不会因为网络拥塞而降低发送速率。
+
+### TCP vs UDP 对比
+
+| 特性 | TCP | UDP |
+|------|-----|-----|
+| 连接 | 面向连接 | 无连接 |
+| 可靠性 | 可靠 | 不可靠 |
+| 速度 | 较慢 | 较快 |
+| 适用场景 | 文件传输、网页 | 视频、游戏 |
+
+TCP 适用于需要数据完整性的场景，而 UDP 则优先保证实时性。
+`
+
+// ===== 复制 chunker 核心逻辑（避免模块导入问题） =====
+
+interface NoteChunk {
+  text: string
+  headingContext: string
+  isPriority: boolean
+}
+
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/^>\s?/gm, '')
+    .replace(/\[!([a-z]+)\][+-]?[^\n]*\n?/gi, '')
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
+    .trim()
+}
+
+function hasPriorityMarkers(text: string): boolean {
+  return /==[^=]+==/.test(text) || /\*\*[^*]+\*\*/.test(text)
+}
+
+function compactLines(text: string): string {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0).join('\n')
+}
+
+// 代码块保护
+function protectCodeBlocks(text: string): [string, Map<string, string>] {
+  const map = new Map<string, string>()
+  let counter = 0
+  const protected_ = text.replace(/```[\s\S]*?```/g, (match) => {
+    const placeholder = `__CODEBLOCK_${counter++}__`
+    map.set(placeholder, match)
+    return placeholder
+  })
+  return [protected_, map]
+}
+function restoreCodeBlocks(text: string, map: Map<string, string>): string {
+  let result = text
+  for (const [placeholder, original] of map) { result = result.replace(placeholder, original) }
+  return result
+}
+
+function splitByHeadings(rawMarkdown: string) {
+  const lines = rawMarkdown.split('\n')
+  const sections: { text: string; headingContext: string; level: number }[] = []
+  const headingStack: { title: string; level: number }[] = []
+  let currentTextLines: string[] = []
+
+  function flushSection() {
+    const text = compactLines(currentTextLines.join('\n'))
+    if (text.length > 0) {
+      sections.push({
+        text,
+        headingContext: headingStack.length > 0 ? headingStack.map(h => h.title).join(' > ') : '',
+        level: headingStack.length > 0 ? headingStack[headingStack.length - 1].level : 0,
+      })
+    }
+    currentTextLines = []
+  }
+
+  for (const line of lines) {
+    const h2 = line.match(/^##\s+(.+)/)
+    const h3 = line.match(/^###\s+(.+)/)
+    if (h2) {
+      flushSection()
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 2) headingStack.pop()
+      headingStack.push({ title: h2[1].trim(), level: 2 })
+    } else if (h3) {
+      flushSection()
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 3) headingStack.pop()
+      headingStack.push({ title: h3[1].trim(), level: 3 })
+    } else {
+      currentTextLines.push(line)
+    }
+  }
+  flushSection()
+  return sections
+}
+
+function sectionToChunks(section: { text: string; headingContext: string }): NoteChunk[] {
+  const [protectedText, codeMap] = protectCodeBlocks(section.text)
+  const paragraphs = protectedText.split(/\n{2,}/).map((p: string) => p.trim()).filter(Boolean)
+
+  const priorityIndices: number[] = []
+  for (let i = 0; i < paragraphs.length; i++) {
+    if (hasPriorityMarkers(paragraphs[i])) priorityIndices.push(i)
+  }
+
+  if (priorityIndices.length === 0) {
+    const cleaned = restoreCodeBlocks(stripInlineMarkdown(protectedText), codeMap)
+    if (cleaned.length < 80) return []
+    return [{ text: cleaned, headingContext: section.headingContext, isPriority: false }]
+  }
+
+  const chunks: NoteChunk[] = []
+  const usedIndices = new Set<number>()
+  for (const pi of priorityIndices) {
+    const start = Math.max(0, pi - 1)
+    const end = Math.min(paragraphs.length - 1, pi + 1)
+    const contextParas: string[] = []
+    for (let j = start; j <= end; j++) {
+      if (!usedIndices.has(j)) { contextParas.push(paragraphs[j]); usedIndices.add(j) }
+    }
+    const combined = contextParas.join('\n\n')
+    const restored = restoreCodeBlocks(stripInlineMarkdown(combined), codeMap)
+    if (restored.length >= 80) {
+      chunks.push({ text: restored, headingContext: section.headingContext, isPriority: true })
+    }
+  }
+  return chunks
+}
+
+function chunkNote(rawMarkdown: string): NoteChunk[] {
+  if (!rawMarkdown || !rawMarkdown.trim()) return []
+  const sections = splitByHeadings(rawMarkdown)
+  const allChunks: NoteChunk[] = []
+  for (const section of sections) {
+    if (!section.text) continue
+    allChunks.push(...sectionToChunks(section))
+  }
+  return allChunks
+}
+
+// ===== AI Prompt（与 src/services/ai.ts 同步） =====
+const SYSTEM_PROMPT = `你是一个闪卡出题专家。根据笔记片段出1道简答题。
+
+## 核心原则：问题必须让人思考，不能让人背诵
+
+针对不同文本类型，出题策略如下：
+- 文本是"步骤/列表"→ 追问某一步为什么存在、跳过它会怎样
+- 文本是"定义/概念"→ 追问这个概念解决了什么问题、如果不这样会怎样
+- 文本是"原因/解释"→ 追问更深层的机制、或换个场景还成立吗
+- 文本是"对比表格"→ 追问某个差异的深层原因，不要直接问区别
+- 文本是"注意事项/警告"→ 追问违反的后果或实际案例
+
+## 反例（绝对不要这样出）
+❌ 文本讲"三次握手步骤"→ 问"三次握手的步骤是什么？"
+❌ 文本讲"为什么不是两次"→ 问"为什么需要三次握手？"
+❌ 文本讲"UDP特点"→ 问"UDP有哪些特点？"
+❌ 文本讲"TCP vs UDP对比表"→ 问"TCP和UDP的区别？"
+✅ 问了"为什么第三次握手可以携带数据但前两次不行？"（追问步骤中的特殊点）
+✅ 问了"半开连接攻击能通过两次握手完全防范吗？"（追问解释的边界）
+✅ 问了"如果视频通话改用TCP，用户体验会发生什么变化？"（追问概念的推论）
+
+## 技术要求
+1. 问题措辞本身不能包含答案关键词
+2. 答案≤150字，必须在原文中有依据
+3. 无独立知识点的纯过渡文本，question 返回 null
+
+## 铁律（违反会导致解析失败）
+- 你的完整回复必须是一个裸 JSON 对象，不能有任何前缀、后缀、解释、markdown 标记
+- 不要写"好的，这是问题："之类的引导语
+- 不要用 \`\`\`json 代码块包裹
+- 回复的第一个字符必须是 {，最后一个字符必须是 }
+
+只返回 JSON：
+{"q": "问题", "a": "答案"}
+{"q": null, "a": ""}`
+
+// ===== 主流程 =====
+async function main() {
+  const apiKey = process.env.DEEPSEEK_API_KEY || ''
+  if (!apiKey) {
+    console.log('⚠️  未设置 DEEPSEEK_API_KEY 环境变量')
+    console.log('   用法: $env:DEEPSEEK_API_KEY="sk-xxx"; npx tsx scripts/test-ai-quality.ts')
+    console.log()
+    console.log('=== 仅展示分块结果（跳过 AI 调用） ===\n')
+  }
+
+  console.log('=== 原始笔记 ===')
+  console.log(SAMPLE_NOTE)
+  console.log('\n' + '='.repeat(60) + '\n')
+
+  const chunks = chunkNote(SAMPLE_NOTE)
+  console.log(`分块结果: ${chunks.length} 个 chunk\n`)
+
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i]
+    console.log(`--- Chunk ${i + 1}/${chunks.length} ---`)
+    console.log(`章节上下文: "${c.headingContext}"`)
+    console.log(`优先级: ${c.isPriority}`)
+    console.log(`文本长度: ${c.text.length} 字`)
+    console.log(`文本内容:\n${c.text}`)
+
+    // 构建传给 AI 的 prompt
+    const promptContext = `【所属文件】：网络协议笔记.md
+【片段内容】：
+${c.text}`
+    console.log(`\n传给 AI 的 user prompt:\n${promptContext}`)
+
+    if (apiKey) {
+      console.log('\n调用 AI...')
+      try {
+        const response = await fetch('https://api.deepseek.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: 'deepseek-chat',
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'user', content: promptContext },
+            ],
+            temperature: 0.2,
+            max_tokens: 2000,
+          }),
+        })
+        const data: any = await response.json()
+        const content: string = data.choices?.[0]?.message?.content || ''
+        console.log(`AI 返回: ${content}`)
+      } catch (e: any) {
+        console.log(`AI 调用失败: ${e.message}`)
+      }
+    }
+
+    console.log('\n' + '-'.repeat(40) + '\n')
+  }
+}
+
+main().catch(console.error)
+</file>
+
+<file path="src/env.d.ts">
+declare module 'markdown-it-task-lists'
+declare module 'markdown-it-mark'
+declare module 'markdown-it-katex'
+</file>
 
 <file path=".gitignore">
 # Logs
@@ -153,49 +497,6 @@ dist-ssr
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
-</file>
-
-<file path="package.json">
-{
-  "name": "syncedeck",
-  "private": true,
-  "version": "0.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc -b && vite build",
-    "preview": "vite preview",
-    "tauri": "tauri"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "^2.11.0",
-    "@tauri-apps/cli": "^2.11.2",
-    "@tauri-apps/plugin-dialog": "^2.7.1",
-    "@tauri-apps/plugin-fs": "^2.5.1",
-    "fsrs.js": "^1.2.2",
-    "isomorphic-git": "^1.38.4",
-    "katex": "^0.17.0",
-    "localforage": "^1.10.0",
-    "lucide-vue-next": "^0.577.0",
-    "markdown-it": "^14.2.0",
-    "markdown-it-katex": "^2.0.3",
-    "markdown-it-mark": "^4.0.0",
-    "markdown-it-task-lists": "^2.1.1",
-    "pinia": "^3.0.4",
-    "vue": "^3.5.34",
-    "vue-router": "^4.6.4"
-  },
-  "devDependencies": {
-    "@types/katex": "^0.16.8",
-    "@types/node": "^24.12.3",
-    "@vitejs/plugin-vue": "^6.0.6",
-    "@vue/tsconfig": "^0.9.1",
-    "less": "^4.6.6",
-    "typescript": "~6.0.2",
-    "vite": "^8.0.12",
-    "vue-tsc": "^3.2.8"
-  }
-}
 </file>
 
 <file path="public/favicon.svg">
@@ -386,189 +687,67 @@ fn main() {
 
 <file path="src/App.vue">
 <template>
-  <AppLayout />
-</template>
-
-<script setup lang="ts">
-import { onMounted } from 'vue'
-import AppLayout from '@/components/layout/AppLayout.vue'
-import { runStartupImport } from '@/services/startup'
-
-onMounted(() => {
-  runStartupImport()
-})
-</script>
-</file>
-
-<file path="src/components/layout/AppLayout.vue">
-<template>
-  <div class="app-layout">
-    <!-- 顶部极简标题 -->
-    <header class="app-header" v-if="route.name === 'review'">
-      <h1 class="app-title serif">SyncDeck</h1>
-    </header>
-
-    <!-- 主内容区 -->
-    <main class="app-main">
-      <router-view />
-    </main>
-
-    <!-- 底部操作区 -->
-    <div class="action-footer" v-if="route.name === 'review' && cardStore.currentCard">
-      <button class="btn-forget" @click="handleForget">
-        <RotateCcw :size="14" :stroke-width="1.5" />
-        <span>遗忘</span>
-      </button>
-    </div>
-
-    <!-- 底部禅意导航栏 -->
-    <nav class="tab-bar">
-      <router-link to="/" class="tab-item" active-class="active">
-        <BookHeart :size="22" :stroke-width="1.5" />
-        <span class="tab-label">复习</span>
-      </router-link>
-      <router-link to="/notes" class="tab-item" active-class="active">
-        <Library :size="22" :stroke-width="1.5" />
-        <span class="tab-label">文库</span>
-      </router-link>
-      <router-link to="/settings" class="tab-item" active-class="active">
-        <Settings2 :size="22" :stroke-width="1.5" />
-        <span class="tab-label">设定</span>
-      </router-link>
-    </nav>
+  <AppLayout v-if="ready" />
+  <div v-else class="app-loading">
+    <div class="spinner" />
+    <p>SyncDeck 启动中...</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
-import { useCardStore } from '@/stores/card'
-import { BookHeart, Library, Settings2, RotateCcw } from 'lucide-vue-next'
+import { ref, onMounted } from 'vue'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import { runStartupImport } from '@/services/startup'
+import { clearCardsAndReviews } from '@/services/storage'
 
-const route = useRoute()
-const cardStore = useCardStore()
+const ready = ref(false)
+const CLEAR_FLAG = 'syncedeck-clear-cards-v6'
 
-function handleForget() {
-  if (cardStore.currentCard) {
-    cardStore.swipeCard('left')
-    cardStore.commitReview({
-      cardId: cardStore.currentCard.id,
-      rating: 1,
-      direction: 'left',
-      timestamp: Date.now(),
-    })
+onMounted(async () => {
+  console.log(`[SyncDeck] App 启动，检查清除标记: ${CLEAR_FLAG}=${localStorage.getItem(CLEAR_FLAG) || '未设置'}`)
+
+  if (!localStorage.getItem(CLEAR_FLAG)) {
+    localStorage.setItem(CLEAR_FLAG, '1')
+    try {
+      await clearCardsAndReviews()
+      console.log(`[SyncDeck] ✅ 旧卡片已清除（标记: ${CLEAR_FLAG}）`)
+    } catch (e) {
+      console.warn('[SyncDeck] 清除卡片失败', e)
+    }
+  } else {
+    console.log(`[SyncDeck] 清除标记已存在，跳过`)
   }
-}
+
+  // 先清卡再导入，最后才渲染子组件，防止 ReviewView 读到旧数据
+  await runStartupImport()
+  ready.value = true
+})
 </script>
 
-<style lang="less" scoped>
-@import '@/styles/variables.less';
-
-.app-layout {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background-color: @color-bg;
-  overflow: hidden;
-}
-
-// ===== 顶部极简标题 =====
-.app-header {
-  display: flex;
-  justify-content: center;
-  padding: @space-lg @space-lg 0;
-  flex-shrink: 0;
-
-  .app-title {
-    font-size: @font-size-lg;
-    color: @color-text-primary;
-    letter-spacing: 0.05em;
-    font-weight: 600;
-  }
-}
-
-.serif {
-  font-family: @font-family-serif;
-}
-
-// ===== 主内容区 =====
-.app-main {
-  flex: 1;
-  overflow: hidden;
-}
-
-// ===== 底部操作区（极简遗忘按钮） =====
-.action-footer {
-  display: flex;
-  justify-content: center;
-  padding: @space-sm @space-lg @space-md;
-  flex-shrink: 0;
-  margin-top: -10px;
-}
-
-.btn-forget {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 20px;
-  border-radius: 100px;
-  background: rgba(168, 92, 80, 0.04);
-  border: 1px solid rgba(168, 92, 80, 0.15);
-  color: @color-danger;
-  font-size: 12px;
-  letter-spacing: 0.15em;
-  transition: all @transition-fast;
-
-  &:hover {
-    background: rgba(168, 92, 80, 0.08);
-    border-color: rgba(168, 92, 80, 0.25);
-  }
-
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-// ===== 底部禅意导航栏 =====
-.tab-bar {
-  display: flex;
-  background: @color-bg-card;
-  border-top: 1px solid @color-border;
-  padding-bottom: env(safe-area-inset-bottom);
-  flex-shrink: 0;
-}
-
-.tab-item {
-  flex: 1;
+<style scoped>
+.app-loading {
+  width: 100vw;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 12px 0;
-  color: @color-text-muted;
-  text-decoration: none;
-  transition: all @transition-fast;
-
-  &:hover {
-    color: @color-text-secondary;
-  }
-
-  &.active {
-    color: @color-text-primary;
-
-    svg {
-      transform: translateY(-2px);
-      transition: transform @transition-fast;
-    }
-  }
-
-  .tab-label {
-    font-size: 11px;
-    letter-spacing: 0.15em;
-    font-weight: 500;
-  }
+  gap: 16px;
+  background: #F7F5F0;
+  color: #8A8377;
+  font-size: 14px;
 }
+
+.spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #E0DCD3;
+  border-top-color: #A85C50;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </file>
 
@@ -616,6 +795,7 @@ const visible = ref(false)
 const pos = reactive({ x: 0, y: 0 })
 const items = ref<ContextMenuItem[]>([])
 const menuEl = ref<HTMLElement | null>(null)
+void menuEl // used by template ref="menuEl"
 
 function open(event: MouseEvent | { x: number; y: number }, menuItems: ContextMenuItem[]) {
   items.value = menuItems
@@ -1565,6 +1745,237 @@ const router = createRouter({
 export default router
 </file>
 
+<file path="src/services/chunker.ts">
+/**
+ * 本地笔记分块器 —— 将一篇 Markdown 笔记按结构拆成多个 Chunk
+ *
+ * 策略：
+ *   1. 按 H2/H3 标题切分
+ *   2. 每个 section 作为整体（不暴力拆散），过长则按段落合并
+ *   3. 包含高亮/加粗的段落连带前后文一起保留
+ *   4. 代码块保护：切分前替换为占位符，防止内部空行被拆散
+ */
+
+export interface NoteChunk {
+  text: string
+  headingContext: string
+  isPriority: boolean
+}
+
+// ===== 工具函数 =====
+
+/** 去除可能干扰切块的标记，保留加粗、代码等语义格式 */
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/^>\s?/gm, '')
+    .replace(/\[!([a-z]+)\][+-]?[^\n]*\n?/gi, '')
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
+    .trim()
+}
+
+/** 去除标题中的 Markdown 格式标记，仅保留纯文本 */
+export function stripHeadingMarkdown(title: string): string {
+  return title
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+    .replace(/\[(.+?)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/\*(.+?)\*/g, '$1')
+    .replace(/_(.+?)_/g, '$1')
+    .replace(/==(.+?)==/g, '$1')
+    .replace(/`(.+?)`/g, '$1')
+    .replace(/~~(.+?)~~/g, '$1')
+    .trim()
+}
+
+function hasPriorityMarkers(text: string): boolean {
+  return /==[^=]+==/.test(text) || /\*\*[^*]+\*\*/.test(text)
+}
+
+function compactLines(text: string): string {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0).join('\n')
+}
+
+// ===== 代码块保护 =====
+
+/**
+ * 将 ``` 代码块替换为占位符，防止内部空行被 split(/\n{2,}/) 拆散。
+ * 返回 [处理后的文本, 占位符→原文的映射]
+ */
+function protectCodeBlocks(text: string): [string, Map<string, string>] {
+  const map = new Map<string, string>()
+  let counter = 0
+  const protected_ = text.replace(/```[\s\S]*?```/g, (match) => {
+    const placeholder = `__CODEBLOCK_${counter++}__`
+    map.set(placeholder, match)
+    return placeholder
+  })
+  return [protected_, map]
+}
+
+function restoreCodeBlocks(text: string, map: Map<string, string>): string {
+  let result = text
+  for (const [placeholder, original] of map) {
+    result = result.replace(placeholder, original)
+  }
+  return result
+}
+
+// ===== 核心切分 =====
+
+interface HeadingSection {
+  text: string
+  headingContext: string
+  level: number
+}
+
+function splitByHeadings(rawMarkdown: string): HeadingSection[] {
+  const lines = rawMarkdown.split('\n')
+  const sections: HeadingSection[] = []
+  const headingStack: { title: string; level: number }[] = []
+  let currentTextLines: string[] = []
+
+  function flushSection() {
+    const text = compactLines(currentTextLines.join('\n'))
+    if (text.length > 0) {
+      sections.push({
+        text,
+        headingContext: headingStack.length > 0 ? headingStack.map(h => h.title).join(' > ') : '',
+        level: headingStack.length > 0 ? headingStack[headingStack.length - 1].level : 0,
+      })
+    }
+    currentTextLines = []
+  }
+
+  for (const line of lines) {
+    const h2 = line.match(/^##\s+(.+)/)
+    const h3 = line.match(/^###\s+(.+)/)
+    if (h2) {
+      flushSection()
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 2) headingStack.pop()
+      headingStack.push({ title: stripHeadingMarkdown(h2[1].trim()), level: 2 })
+    } else if (h3) {
+      flushSection()
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 3) headingStack.pop()
+      headingStack.push({ title: stripHeadingMarkdown(h3[1].trim()), level: 3 })
+    } else {
+      currentTextLines.push(line)
+    }
+  }
+  flushSection()
+  return sections
+}
+
+/** 将 section 文本转为 chunk，保护代码块不被拆散 */
+function sectionToChunks(section: HeadingSection): NoteChunk[] {
+  const [protectedText, codeMap] = protectCodeBlocks(section.text)
+
+  // 用 \n{2,} 分段落（代码块已被占位符保护）
+  const paragraphs = protectedText.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+
+  // 找到优先级段落的下标
+  const priorityIndices: number[] = []
+  for (let i = 0; i < paragraphs.length; i++) {
+    if (hasPriorityMarkers(paragraphs[i])) priorityIndices.push(i)
+  }
+
+  // 无优先级段落 → 整段处理
+  if (priorityIndices.length === 0) {
+    const cleaned = restoreCodeBlocks(stripInlineMarkdown(protectedText), codeMap)
+    if (cleaned.length < 80) return []
+    // 过长则按 800 字合并段落
+    if (cleaned.length > 800) {
+      return splitLongText(paragraphs, section.headingContext, codeMap)
+    }
+    return [{ text: cleaned, headingContext: section.headingContext, isPriority: false }]
+  }
+
+  // 有优先级段落 → 每个优先级段落带前后各 1 段作为上下文
+  const chunks: NoteChunk[] = []
+  const usedIndices = new Set<number>()
+
+  for (const pi of priorityIndices) {
+    const start = Math.max(0, pi - 1)
+    const end = Math.min(paragraphs.length - 1, pi + 1)
+    const contextParas: string[] = []
+    for (let j = start; j <= end; j++) {
+      if (!usedIndices.has(j)) {
+        contextParas.push(paragraphs[j])
+        usedIndices.add(j)
+      }
+    }
+    const combined = contextParas.join('\n\n')
+    const restored = restoreCodeBlocks(stripInlineMarkdown(combined), codeMap)
+    if (restored.length >= 80) {
+      chunks.push({ text: restored, headingContext: section.headingContext, isPriority: true })
+    }
+  }
+
+  // 剩余未被覆盖的段落，作为普通 chunk
+  const remaining: string[] = []
+  for (let i = 0; i < paragraphs.length; i++) {
+    if (!usedIndices.has(i)) remaining.push(paragraphs[i])
+  }
+  if (remaining.length > 0) {
+    const combined = remaining.join('\n\n')
+    const restored = restoreCodeBlocks(stripInlineMarkdown(combined), codeMap)
+    if (restored.length >= 80) {
+      chunks.push({ text: restored, headingContext: section.headingContext, isPriority: false })
+    }
+  }
+
+  return chunks
+}
+
+/** 长文本按段落合并（已保护代码块） */
+function splitLongText(paragraphs: string[], headingContext: string, codeMap: Map<string, string>): NoteChunk[] {
+  const chunks: NoteChunk[] = []
+  let buffer = ''
+  for (const para of paragraphs) {
+    const cleaned = stripInlineMarkdown(para)
+    if (!cleaned) continue
+    if (buffer && buffer.length + cleaned.length > 800) {
+      if (buffer.length >= 80) {
+        chunks.push({ text: restoreCodeBlocks(buffer, codeMap), headingContext, isPriority: false })
+      }
+      buffer = cleaned
+    } else {
+      buffer = buffer ? buffer + '\n\n' + cleaned : cleaned
+    }
+  }
+  if (buffer.length >= 80) {
+    chunks.push({ text: restoreCodeBlocks(buffer, codeMap), headingContext, isPriority: false })
+  }
+  return chunks
+}
+
+// ===== 公开 API =====
+
+export function chunkNote(rawMarkdown: string): NoteChunk[] {
+  if (!rawMarkdown || !rawMarkdown.trim()) return []
+
+  const sections = splitByHeadings(rawMarkdown)
+
+  // 无标题 → 兜底
+  if (sections.length <= 1 && !sections[0]?.headingContext) {
+    const [protectedText, codeMap] = protectCodeBlocks(rawMarkdown)
+    const cleaned = stripInlineMarkdown(protectedText)
+    if (cleaned.length < 80) return []
+    const paragraphs = cleaned.split(/\n{2,}/).filter(Boolean)
+    return splitLongText(paragraphs, '', codeMap)
+  }
+
+  const allChunks: NoteChunk[] = []
+  for (const section of sections) {
+    if (!section.text) continue
+    allChunks.push(...sectionToChunks(section))
+  }
+
+  return allChunks
+}
+</file>
+
 <file path="src/services/fsrs.ts">
 import type { Card, FSRSState, ReviewRating } from '@/types'
 
@@ -1673,577 +2084,6 @@ export function createFSRSScheduler(params: Partial<FSRSParams> = {}) {
 
   return { schedule, initFSRSState }
 }
-</file>
-
-<file path="src/services/local-fs.ts">
-import { open } from '@tauri-apps/plugin-dialog'
-import { readDir, readTextFile } from '@tauri-apps/plugin-fs'
-import { parseBatch } from './markdown'
-import { saveNotes } from './storage'
-import type { NoteSource } from '@/types'
-
-/** 统一路径分隔符为 /，兼容 Windows */
-function normalizePath(p: string): string {
-  return p.replace(/\\/g, '/')
-}
-
-/**
- * 打开系统文件夹选择对话框，返回路径或 null
- */
-export async function selectFolder(): Promise<string | null> {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-    title: '选择笔记文件夹',
-  })
-  return selected ? normalizePath(selected as string) : null
-}
-
-/**
- * 递归扫描文件夹下所有 .md 文件
- */
-export async function scanMarkdownFiles(
-  dirPath: string
-): Promise<{ path: string; content: string }[]> {
-  const results: { path: string; content: string }[] = []
-
-  async function walk(currentPath: string) {
-    const entries = await readDir(currentPath)
-    for (const entry of entries) {
-      const fullPath = normalizePath(`${currentPath}/${entry.name}`)
-      if (entry.isDirectory && !entry.name.startsWith('.')) {
-        await walk(fullPath)
-      } else if (entry.isFile && entry.name.endsWith('.md')) {
-        try {
-          const content = await readTextFile(fullPath)
-          results.push({ path: fullPath, content })
-        } catch {
-          console.warn(`Failed to read: ${fullPath}`)
-        }
-      }
-    }
-  }
-
-  await walk(dirPath)
-  return results
-}
-
-/**
- * 一键导入：选文件夹 → 扫描 .md → 解析 → 持久化
- * 返回解析后的笔记列表
- */
-export async function importFolder(): Promise<NoteSource[]> {
-  const dirPath = await selectFolder()
-  if (!dirPath) return []
-
-  const files = await scanMarkdownFiles(dirPath)
-  if (files.length === 0) return []
-
-  const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
-  await saveNotes(notes)
-  return notes
-}
-
-/**
- * 从指定路径直接导入 Markdown 文件（无需用户交互，供启动时自动导入使用）
- * 返回解析后的笔记列表
- */
-export async function importFolderFromPath(dirPath: string): Promise<NoteSource[]> {
-  const normalizedPath = normalizePath(dirPath)
-  const files = await scanMarkdownFiles(normalizedPath)
-  if (files.length === 0) return []
-
-  const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
-  await saveNotes(notes)
-  return notes
-}
-</file>
-
-<file path="src/services/markdown.ts">
-import MarkdownIt from 'markdown-it'
-import taskLists from 'markdown-it-task-lists'
-import markdownItMark from 'markdown-it-mark'
-import markdownItKatex from 'markdown-it-katex'
-import type { NoteSource } from '@/types'
-
-const md = new MarkdownIt({
-  html: true,
-  breaks: true,
-  linkify: true,
-})
-  .use(taskLists, { enabled: true })
-  .use(markdownItMark)
-  .use(markdownItKatex)
-
-/**
- * 预处理 Markdown 文本：双向链接 + 提示块
- * 在 markdown-it 渲染前执行
- */
-function preprocessMarkdown(content: string): string {
-  // 1. Wikilinks: [[目标笔记]] 或 [[目标笔记|显示文本]]
-  content = content.replace(
-    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-    (_, target: string, alias: string) => {
-      const display = alias || target
-      return `<span class="wikilink" data-target="${target.trim()}">${display.trim()}</span>`
-    }
-  )
-
-  // 2. Callouts: > [!type] 标题\n> 内容行
-  // type 可选，空括号 [!] 默认 info；图标由 CSS ::before 注入
-  // ⚡ 在回调内提前用 md 渲染内部 Markdown，输出紧凑无换行 HTML，
-  //    避免 markdown-it 二次解析 HTML 块时空行中断。
-  content = content.replace(
-    /^>\s*\[!(.*?)\](.*?)\n((?:>.*\n?)*)/gm,
-    (_, typeStr: string, titleStr: string, bodyStr: string) => {
-      const type = (typeStr.trim() || 'info').toLowerCase()
-
-      // 剔除标题中用户习惯性加上的 # 前缀
-      let title = titleStr.trim().replace(/^#+\s*/, '')
-      if (!title) {
-        title = type.charAt(0).toUpperCase() + type.slice(1)
-      }
-
-      // 清除正文行首的 > 引用标记
-      const innerText = bodyStr.replace(/^>\s?/gm, '')
-
-      // 提前渲染：标题用 renderInline（单行 inline），正文用 render（多段落块）
-      const titleHtml = md.renderInline(title)
-      const innerHtml = md.render(innerText)
-
-      // 紧凑拼接：去掉 div 间换行，杜绝 HTML 块解析空行中断
-      return `<div class="callout callout-${type}"><div class="callout-title">${titleHtml}</div><div class="callout-content">${innerHtml}</div></div>\n`
-    }
-  )
-
-  return content
-}
-
-/**
- * 渲染 Markdown 为 HTML（卡片背面/笔记详情共用）
- */
-export function renderMarkdown(content: string): string {
-  const processed = preprocessMarkdown(content)
-  return md.render(processed)
-}
-
-// ===== 以下为 Markdown → NoteSource 解析工具 =====
-
-/**
- * 解析 YAML frontmatter 块（--- 包裹）
- */
-function parseFrontmatter(content: string): {
-  frontmatter: Record<string, any>
-  body: string
-} {
-  const match = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/)
-  if (!match) return { frontmatter: {}, body: content }
-
-  const yaml = match[1]
-  const body = content.slice(match[0].length)
-  const frontmatter: Record<string, any> = {}
-
-  for (const line of yaml.split('\n')) {
-    const kv = line.match(/^(\w[\w\s-]*):\s*(.+)$/)
-    if (kv) {
-      const key = kv[1].trim()
-      let value: any = kv[2].trim()
-      if (
-        (value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))
-      ) {
-        value = value.slice(1, -1)
-      }
-      if (value.startsWith('[') && value.endsWith(']')) {
-        value = value
-          .slice(1, -1)
-          .split(',')
-          .map((s: string) => s.trim())
-      }
-      frontmatter[key] = value
-    }
-  }
-  return { frontmatter, body }
-}
-
-/**
- * 去除 HTML 标签，返回纯文本
- */
-export function stripHtml(html: string): string {
-  return html.replace(/<[^>]*>/g, '').trim()
-}
-
-/**
- * 单篇 Markdown → NoteSource
- */
-export function parseMarkdownNote(
-  raw: string,
-  filePath: string,
-  repoName?: string
-): NoteSource {
-  const { frontmatter, body } = parseFrontmatter(raw)
-  const html = renderMarkdown(body)
-  const plainText = stripHtml(html)
-  const fileName = filePath.split('/').pop() || filePath
-
-  return {
-    id: `${repoName || 'local'}:${filePath}`,
-    path: filePath,
-    fileName,
-    content: plainText,
-    rawBody: body,
-    frontmatter,
-    repoName,
-  }
-}
-
-/**
- * 批量解析 Markdown 文件
- */
-export function parseBatch(
-  files: { path: string; content: string; repoName?: string }[]
-): NoteSource[] {
-  return files.map((f) => parseMarkdownNote(f.content, f.path, f.repoName))
-}
-</file>
-
-<file path="src/services/scorer.ts">
-import type { ReviewRating, AIJudgeResult } from '@/types'
-
-/**
- * 本地关键词匹配评分器
- *
- * 不依赖 AI API，纯前端算法：
- * 1. 将用户答案和关键词分词
- * 2. 计算命中率
- * 3. 按命中率映射到 1-5 评分
- * 4. 返回评分 + 命中/遗漏关键词
- */
-
-/** 中文/英文分词 */
-function tokenize(text: string): string[] {
-  // 去掉标点，按空格和常见分隔符拆分
-  const cleaned = text
-    .toLowerCase()
-    .replace(/[，,、。．.！!？?：:；;（）()【】\[\]""''「」『』\s]+/g, ' ')
-    .trim()
-
-  if (!cleaned) return []
-
-  // 英文按空格分词，中文按字符 bigram 分（简单的 N-gram 切词）
-  const tokens: string[] = []
-  const words = cleaned.split(/\s+/)
-
-  for (const word of words) {
-    // 纯英文单词直接保留
-    if (/^[a-z0-9]+$/.test(word)) {
-      tokens.push(word)
-    } else {
-      // 混合或纯中文：按 bigram 切
-      const chars = word.split('')
-      for (let i = 0; i < chars.length; i++) {
-        if (i < chars.length - 1) {
-          tokens.push(chars[i] + chars[i + 1])
-        }
-        tokens.push(chars[i]) // 单字也保留
-      }
-    }
-  }
-
-  return [...new Set(tokens)] // 去重
-}
-
-/** 检查用户答案是否命中单个关键词 */
-function matchKeyword(keyword: string, userTokens: Set<string>, userText: string): boolean {
-  const kw = keyword.toLowerCase().trim()
-  // 1. 精确 token 匹配
-  if (userTokens.has(kw)) return true
-  // 2. 包含匹配（关键词出现在用户文本中）
-  if (userText.includes(kw)) return true
-  // 3. 分词后的子串匹配
-  const kwTokens = tokenize(kw)
-  return kwTokens.some((t) => userTokens.has(t) && t.length >= 2) // 至少 2 字符才有意义
-}
-
-export interface ScoreResult {
-  rating: ReviewRating
-  feedback: string
-  matchedPoints: string[]
-  missedPoints: string[]
-  hitRate: number
-}
-
-/**
- * 对用户答案进行关键词匹配评分
- */
-export function scoreAnswer(
-  userAnswer: string,
-  keywords: string[]
-): ScoreResult {
-  if (!userAnswer.trim()) {
-    return {
-      rating: 1,
-      feedback: '请先输入你的答案再提交。',
-      matchedPoints: [],
-      missedPoints: keywords,
-      hitRate: 0,
-    }
-  }
-
-  if (keywords.length === 0) {
-    // 无关键词时基于答案长度做粗略判断
-    const len = userAnswer.trim().length
-    const rating = len > 50 ? 4 : len > 20 ? 3 : 2
-    return {
-      rating: rating as ReviewRating,
-      feedback: len > 50 ? '答案较详细。' : '答案可以再详细一些。',
-      matchedPoints: [],
-      missedPoints: [],
-      hitRate: 0.5,
-    }
-  }
-
-  const userText = userAnswer.toLowerCase()
-  const userTokens = new Set(tokenize(userAnswer))
-
-  const matched: string[] = []
-  const missed: string[] = []
-
-  for (const kw of keywords) {
-    if (matchKeyword(kw, userTokens, userText)) {
-      matched.push(kw)
-    } else {
-      missed.push(kw)
-    }
-  }
-
-  const hitRate = matched.length / keywords.length
-
-  // 命中率 → 评分 1-5
-  let rating: ReviewRating
-  if (hitRate >= 0.9) rating = 5
-  else if (hitRate >= 0.7) rating = 4
-  else if (hitRate >= 0.4) rating = 3
-  else if (hitRate >= 0.15) rating = 2
-  else rating = 1
-
-  // 生成反馈
-  let feedback: string
-  if (rating === 5) feedback = `完美！${keywords.length} 个关键点全部命中。`
-  else if (rating === 4) feedback = `很好！命中了 ${matched.length}/${keywords.length} 个关键点。`
-  else if (rating === 3) feedback = `基本正确，命中了 ${matched.length}/${keywords.length} 个关键点。遗漏了一些要点。`
-  else if (rating === 2) feedback = `只命中了少数关键点（${matched.length}/${keywords.length}），建议复习相关笔记。`
-  else feedback = `几乎没有命中关键点（${matched.length}/${keywords.length}），需要重新学习。`
-
-  return {
-    rating,
-    feedback,
-    matchedPoints: matched,
-    missedPoints: missed,
-    hitRate,
-  }
-}
-
-/** 导出为兼容 AIJudgeResult 格式（便于 ReviewResult 存储） */
-export function toJudgeResult(result: ScoreResult): AIJudgeResult {
-  return {
-    score: result.rating,
-    feedback: result.feedback,
-    matchedPoints: result.matchedPoints,
-  }
-}
-</file>
-
-<file path="src/services/storage.ts">
-import localForage from 'localforage'
-import type { Card, ReviewResult, NoteSource } from '@/types'
-
-// ===== 初始化存储实例 =====
-
-const cardStore = localForage.createInstance({ name: 'syncedeck-cards' })
-const noteStore = localForage.createInstance({ name: 'syncedeck-notes' })
-const reviewStore = localForage.createInstance({ name: 'syncedeck-reviews' })
-
-// ===== 卡片存储 =====
-
-export async function saveCards(cards: Card[]): Promise<void> {
-  for (const card of cards) {
-    await cardStore.setItem(card.id, card)
-  }
-}
-
-export async function loadAllCards(): Promise<Card[]> {
-  const cards: Card[] = []
-  await cardStore.iterate<Card, void>((value) => {
-    cards.push(value)
-  })
-  return cards.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
-}
-
-export async function updateCard(card: Card): Promise<void> {
-  await cardStore.setItem(card.id, card)
-}
-
-export async function removeCard(id: string): Promise<void> {
-  await cardStore.removeItem(id)
-}
-
-/** 根据 noteId 查找已存在的卡片（1 note → 1 card） */
-export async function findCardByNoteId(noteId: string): Promise<Card | null> {
-  let result: Card | null = null
-  await cardStore.iterate<Card, void>((card) => {
-    if (card.noteId === noteId) result = card
-  })
-  return result
-}
-
-// ===== 笔记源存储 =====
-
-export async function saveNotes(notes: NoteSource[]): Promise<void> {
-  for (const note of notes) {
-    await noteStore.setItem(note.id, note)
-  }
-}
-
-export async function loadAllNotes(): Promise<NoteSource[]> {
-  const notes: NoteSource[] = []
-  await noteStore.iterate<NoteSource, void>((value) => {
-    notes.push(value)
-  })
-  return notes
-}
-
-/** 按 ID 加载单篇笔记 */
-export async function loadNote(id: string): Promise<NoteSource | null> {
-  return noteStore.getItem<NoteSource>(id)
-}
-
-// ===== 复习记录存储 =====
-
-export async function saveReview(result: ReviewResult): Promise<void> {
-  const key = `${result.cardId}:${result.timestamp}`
-  await reviewStore.setItem(key, result)
-}
-
-export async function loadAllReviews(): Promise<ReviewResult[]> {
-  const reviews: ReviewResult[] = []
-  await reviewStore.iterate<ReviewResult, void>((value) => {
-    reviews.push(value)
-  })
-  return reviews.sort((a, b) => b.timestamp - a.timestamp)
-}
-
-// ===== 删除 =====
-
-/** 批量删除笔记（以及关联的卡片） */
-export async function removeNotes(ids: string[]): Promise<void> {
-  for (const id of ids) {
-    await noteStore.removeItem(id)
-    // 同步删除关联卡片：卡片 ID 格式为 card-{noteId}-{index}
-    // 遍历卡片存储，删除 noteId 匹配的卡片
-    await cardStore.iterate<{ noteId?: string }, void>((card, key) => {
-      if (card.noteId && ids.includes(card.noteId)) {
-        cardStore.removeItem(key)
-      }
-    })
-  }
-}
-
-export async function clearAll(): Promise<void> {
-  await cardStore.clear()
-  await noteStore.clear()
-  await reviewStore.clear()
-}
-</file>
-
-<file path="src/stores/settings.ts">
-import { defineStore } from 'pinia'
-import { ref, watch, toRaw } from 'vue'
-import type { UserSettings, GitRepoConfig } from '@/types'
-
-const STORAGE_KEY = 'syncedeck-settings'
-
-const DEFAULTS: UserSettings = {
-  noteSource: 'local',
-  localNotePath: '',
-  pullOnStartup: false,
-  githubToken: '',
-  repos: [],
-  aiApiKey: '',
-  aiBaseUrl: 'https://api.deepseek.com',
-  aiModel: 'deepseek-chat',
-  dailyNewCards: 20,
-  targetDate: undefined,
-  lastImportedPath: '',
-}
-
-/** 防御性加载：逐字段校验，防止损坏数据导致运行时 crash */
-function loadSettings(): UserSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { ...DEFAULTS, repos: [] }
-    const parsed = JSON.parse(raw)
-    return {
-      noteSource: parsed.noteSource === 'github' ? 'github' : 'local',
-      localNotePath: typeof parsed.localNotePath === 'string' ? parsed.localNotePath : '',
-      pullOnStartup: !!parsed.pullOnStartup,
-      githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
-      repos: Array.isArray(parsed.repos) ? parsed.repos : [],
-      aiApiKey: typeof parsed.aiApiKey === 'string' ? parsed.aiApiKey : '',
-      aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : DEFAULTS.aiBaseUrl,
-      aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : DEFAULTS.aiModel,
-      dailyNewCards: typeof parsed.dailyNewCards === 'number' ? parsed.dailyNewCards : DEFAULTS.dailyNewCards,
-      targetDate: parsed.targetDate || undefined,
-      lastImportedPath: typeof parsed.lastImportedPath === 'string' ? parsed.lastImportedPath : '',
-    }
-  } catch {
-    return { ...DEFAULTS, repos: [] }
-  }
-}
-
-export const useSettingsStore = defineStore('settings', () => {
-  const settings = ref<UserSettings>(loadSettings())
-
-  // 持久化：加 try-catch 防止任何序列化异常污染 localStorage
-  watch(
-    settings,
-    (val) => {
-      try {
-        const raw = toRaw(val)
-        const json = JSON.stringify(raw)
-        localStorage.setItem(STORAGE_KEY, json)
-      } catch (e) {
-        console.error('[SyncDeck] 保存设置失败，已跳过本次写入', e)
-      }
-    },
-    { deep: true }
-  )
-
-  function updateSettings(patch: Partial<UserSettings>) {
-    settings.value = { ...settings.value, ...patch }
-  }
-
-  function addRepo(repo: GitRepoConfig) {
-    settings.value.repos.push(repo)
-  }
-
-  function removeRepo(url: string) {
-    settings.value.repos = settings.value.repos.filter((r) => r.url !== url)
-  }
-
-  // 判断是否已完成基本配置
-  const isConfigured = () => {
-    return settings.value.githubToken.length > 0 || settings.value.aiApiKey.length > 0
-  }
-
-  return {
-    settings,
-    updateSettings,
-    addRepo,
-    removeRepo,
-    isConfigured,
-  }
-})
 </file>
 
 <file path="src/styles/global.less">
@@ -2570,6 +2410,7 @@ function sortTree(nodes: TreeNode[]): TreeNode[] {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "types": ["vite/client"],
     "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
     "paths": {
       "@/*": ["./src/*"]
     },
@@ -2616,7 +2457,7 @@ function sortTree(nodes: TreeNode[]): TreeNode[] {
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts"]
+  "include": ["vite.config.ts", "scripts/**/*.ts"]
 }
 </file>
 
@@ -2643,190 +2484,794 @@ export default defineConfig({
 })
 </file>
 
-<file path="src/services/ai.ts">
-import type { AIJudgeResult, AIGenerateResult } from '@/types'
+<file path="package.json">
+{
+  "name": "syncedeck",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.11.0",
+    "@tauri-apps/cli": "^2.11.2",
+    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tauri-apps/plugin-fs": "^2.5.1",
+    "fsrs.js": "^1.2.2",
+    "isomorphic-git": "^1.38.4",
+    "js-yaml": "^4.2.0",
+    "katex": "^0.17.0",
+    "localforage": "^1.10.0",
+    "lucide-vue-next": "^0.577.0",
+    "markdown-it": "^14.2.0",
+    "markdown-it-katex": "^2.0.3",
+    "markdown-it-mark": "^4.0.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "pinia": "^3.0.4",
+    "vue": "^3.5.34",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/katex": "^0.16.8",
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^24.13.2",
+    "@vitejs/plugin-vue": "^6.0.6",
+    "@vue/tsconfig": "^0.9.1",
+    "less": "^4.6.6",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.12",
+    "vue-tsc": "^3.2.8"
+  }
+}
+</file>
 
-interface AIConfig {
-  apiKey: string
-  baseUrl: string
-  model: string
+<file path="src/services/local-fs.ts">
+import { open } from '@tauri-apps/plugin-dialog'
+import { readDir, readTextFile } from '@tauri-apps/plugin-fs'
+import { parseBatch } from './markdown'
+import { saveNotes } from './storage'
+import type { NoteSource } from '@/types'
+
+/** 统一路径分隔符为 /，兼容 Windows */
+function normalizePath(p: string): string {
+  return p.replace(/\\/g, '/')
 }
 
 /**
- * AI 服务 —— 纯前端直调大模型 API
+ * 打开系统文件夹选择对话框，返回路径或 null
+ */
+export async function selectFolder(): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: '选择笔记文件夹',
+  })
+  return selected ? normalizePath(selected as string) : null
+}
+
+/**
+ * 递归扫描文件夹下所有 .md 文件
+ */
+export async function scanMarkdownFiles(
+  dirPath: string
+): Promise<{ path: string; content: string }[]> {
+  const results: { path: string; content: string }[] = []
+
+  async function walk(currentPath: string) {
+    const entries = await readDir(currentPath)
+    for (const entry of entries) {
+      const fullPath = normalizePath(`${currentPath}/${entry.name}`)
+      if (entry.isDirectory && !entry.name.startsWith('.')) {
+        await walk(fullPath)
+      } else if (entry.isFile && entry.name.endsWith('.md')) {
+        try {
+          const content = await readTextFile(fullPath)
+          // 转为相对路径：文件夹名 + 内部路径，如 Notes/CS/TCP.md
+          const dirBase = dirPath.replace(/\/$/, '')
+          const folderName = dirBase.split('/').pop() || 'notes'
+          const innerPath = fullPath.replace(dirBase + '/', '')
+          const relativePath = folderName + '/' + innerPath
+          results.push({ path: relativePath, content })
+        } catch {
+          console.warn(`Failed to read: ${fullPath}`)
+        }
+      }
+    }
+  }
+
+  await walk(dirPath)
+  return results
+}
+
+/**
+ * 一键导入：选文件夹 → 扫描 .md → 解析 → 持久化
+ * 返回解析后的笔记列表
+ */
+export async function importFolder(): Promise<NoteSource[]> {
+  const dirPath = await selectFolder()
+  if (!dirPath) return []
+
+  const files = await scanMarkdownFiles(dirPath)
+  if (files.length === 0) return []
+
+  const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
+  await saveNotes(notes)
+
+  // 同步更新 lastImportedPath，防止启动导入用旧路径覆盖
+  const { useSettingsStore } = await import('@/stores/settings')
+  useSettingsStore().updateSettings({ lastImportedPath: dirPath })
+
+  return notes
+}
+
+/**
+ * 从指定路径直接导入 Markdown 文件（无需用户交互，供启动时自动导入使用）
+ * 返回解析后的笔记列表
+ */
+export async function importFolderFromPath(dirPath: string): Promise<NoteSource[]> {
+  const normalizedPath = normalizePath(dirPath)
+  const files = await scanMarkdownFiles(normalizedPath)
+  if (files.length === 0) return []
+
+  const notes = parseBatch(files.map((f) => ({ ...f, repoName: 'local' })))
+  await saveNotes(notes)
+  return notes
+}
+</file>
+
+<file path="src/services/scorer.ts">
+import type { ReviewRating, AIJudgeResult } from '@/types'
+
+/**
+ * 本地关键词匹配评分器
  *
- * Phase 3 实现，Phase 1/2 使用占位实现和硬编码数据。
+ * 不依赖 AI API，纯前端算法：
+ * 1. 将用户答案和关键词分词
+ * 2. 计算命中率
+ * 3. 按命中率映射到 1-5 评分
+ * 4. 返回评分 + 命中/遗漏关键词
  */
 
-// ===== 通用 API 调用 =====
+/** 中文/英文分词 */
+export function tokenize(text: string): string[] {
+  // 去掉标点，按空格和常见分隔符拆分
+  const cleaned = text
+    .toLowerCase()
+    .replace(/[，,、。．.！!？?：:；;（）()【】\[\]""''「」『』\s]+/g, ' ')
+    .trim()
 
-async function callAI(
-  config: AIConfig,
-  systemPrompt: string,
-  userPrompt: string,
-  retries = 2
-): Promise<string> {
-  let lastError: Error | null = null
+  if (!cleaned) return []
 
-  for (let i = 0; i <= retries; i++) {
-    try {
-      const response = await fetch(`${config.baseUrl}/v1/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: config.model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.3,
-          max_tokens: 2000,
-        }),
-      })
+  // 英文按空格分词，中文按字符 bigram 分（简单的 N-gram 切词）
+  const tokens: string[] = []
+  const words = cleaned.split(/\s+/)
 
-      if (!response.ok) {
-        throw new Error(`AI API Error: ${response.status} ${response.statusText}`)
-      }
-
-      const data = await response.json()
-      return data.choices?.[0]?.message?.content || ''
-    } catch (e) {
-      lastError = e as Error
-      if (i < retries) {
-        // 指数退避
-        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)))
+  for (const word of words) {
+    // 纯英文单词直接保留
+    if (/^[a-z0-9]+$/.test(word)) {
+      tokens.push(word)
+    } else {
+      // 混合或纯中文：按 bigram 切
+      const chars = word.split('')
+      for (let i = 0; i < chars.length; i++) {
+        if (i < chars.length - 1) {
+          tokens.push(chars[i] + chars[i + 1])
+        }
+        tokens.push(chars[i]) // 单字也保留
       }
     }
   }
 
-  throw lastError || new Error('AI API call failed after retries')
+  return [...new Set(tokens)] // 去重
 }
 
-// ===== JSON 正则兜底 =====
-
-function extractJSON(text: string): any {
-  // 尝试直接解析
-  try {
-    return JSON.parse(text)
-  } catch {
-    // fallthrough
-  }
-
-  // 尝试从 markdown 代码块中提取
-  const codeBlock = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/)
-  if (codeBlock) {
-    try {
-      return JSON.parse(codeBlock[1].trim())
-    } catch {
-      // fallthrough
-    }
-  }
-
-  // 尝试找到第一个 { 和最后一个 }
-  const braces = text.match(/\{[\s\S]*\}/)
-  if (braces) {
-    try {
-      return JSON.parse(braces[0])
-    } catch {
-      // fallthrough
-    }
-  }
-
-  throw new Error('Failed to extract JSON from AI response')
+/** 检查用户答案是否命中单个关键词 */
+function matchKeyword(keyword: string, userTokens: Set<string>, userText: string): boolean {
+  const kw = keyword.toLowerCase().trim()
+  // 1. 精确 token 匹配
+  if (userTokens.has(kw)) return true
+  // 2. 包含匹配（关键词出现在用户文本中）
+  if (userText.includes(kw)) return true
+  // 3. 分词后的子串匹配
+  const kwTokens = tokenize(kw)
+  return kwTokens.some((t) => userTokens.has(t) && t.length >= 2) // 至少 2 字符才有意义
 }
 
-// ===== 判分 =====
+export interface ScoreResult {
+  rating: ReviewRating
+  feedback: string
+  matchedPoints: string[]
+  missedPoints: string[]
+  hitRate: number
+}
 
-const JUDGE_SYSTEM_PROMPT = `你是一个严格的复习评分助手。根据用户的答案与标准答案的匹配程度，给出 1-5 分的评分。
-
-评分标准：
-- 1 分：完全错误或未作答
-- 2 分：只有少部分相关
-- 3 分：基本正确但遗漏关键点
-- 4 分：大部分正确
-- 5 分：完全正确，覆盖所有关键点
-
-你必须只返回 JSON，格式如下：
-{"score": 3, "feedback": "答案抓住了核心概念但遗漏了 XX 细节", "matchedPoints": ["关键点1"]}`
-
-export async function judgeAnswer(
-  config: AIConfig,
-  question: string,
+/**
+ * 对用户答案进行关键词匹配评分
+ */
+export function scoreAnswer(
   userAnswer: string,
-  referenceAnswer: string
-): Promise<AIJudgeResult> {
-  const userPrompt = `问题：${question}\n\n参考答案：${referenceAnswer}\n\n用户答案：${userAnswer}`
+  keywords: string[]
+): ScoreResult {
+  if (!userAnswer.trim()) {
+    return {
+      rating: 1,
+      feedback: '请先输入你的答案再提交。',
+      matchedPoints: [],
+      missedPoints: keywords,
+      hitRate: 0,
+    }
+  }
 
-  const raw = await callAI(config, JUDGE_SYSTEM_PROMPT, userPrompt)
-  const parsed = extractJSON(raw)
+  if (keywords.length === 0) {
+    // 无关键词时基于答案长度做粗略判断
+    const len = userAnswer.trim().length
+    const rating = len > 50 ? 4 : len > 20 ? 3 : 2
+    return {
+      rating: rating as ReviewRating,
+      feedback: len > 50 ? '答案较详细。' : '答案可以再详细一些。',
+      matchedPoints: [],
+      missedPoints: [],
+      hitRate: 0.5,
+    }
+  }
+
+  const userText = userAnswer.toLowerCase()
+  const userTokens = new Set(tokenize(userAnswer))
+
+  const matched: string[] = []
+  const missed: string[] = []
+
+  for (const kw of keywords) {
+    if (matchKeyword(kw, userTokens, userText)) {
+      matched.push(kw)
+    } else {
+      missed.push(kw)
+    }
+  }
+
+  const hitRate = matched.length / keywords.length
+
+  // 命中率 → 评分 1-5
+  let rating: ReviewRating
+  if (hitRate >= 0.9) rating = 5
+  else if (hitRate >= 0.7) rating = 4
+  else if (hitRate >= 0.4) rating = 3
+  else if (hitRate >= 0.15) rating = 2
+  else rating = 1
+
+  // 生成反馈
+  let feedback: string
+  if (rating === 5) feedback = `完美！${keywords.length} 个关键点全部命中。`
+  else if (rating === 4) feedback = `很好！命中了 ${matched.length}/${keywords.length} 个关键点。`
+  else if (rating === 3) feedback = `基本正确，命中了 ${matched.length}/${keywords.length} 个关键点。遗漏了一些要点。`
+  else if (rating === 2) feedback = `只命中了少数关键点（${matched.length}/${keywords.length}），建议复习相关笔记。`
+  else feedback = `几乎没有命中关键点（${matched.length}/${keywords.length}），需要重新学习。`
 
   return {
-    score: Math.max(1, Math.min(5, Math.round(parsed.score || 3))) as 1 | 2 | 3 | 4 | 5,
-    feedback: parsed.feedback || '评分完成',
-    matchedPoints: Array.isArray(parsed.matchedPoints) ? parsed.matchedPoints : [],
+    rating,
+    feedback,
+    matchedPoints: matched,
+    missedPoints: missed,
+    hitRate,
   }
 }
 
-// ===== 出题 =====
-
-const GENERATE_SYSTEM_PROMPT = `你是一个优秀的出题助手。阅读以下笔记内容，生成一道用于复习的简答题。
-
-要求：
-- 题目应该考察对核心概念的理解，而非死记硬背
-- 答案应该简洁、包含关键信息
-- 标注出原文中支撑答案的关键句子（用于后续高亮）
-- 从答案中提取 3-5 个核心关键词（用于本地匹配评分，每个关键词 2-5 个字/词）
-
-你必须只返回 JSON，格式如下：
-{"question": "问题文本", "answer": "答案文本", "keySentences": ["原文中的关键句1"], "keywords": ["关键词1", "关键词2", "关键词3"]}`
-
-export async function generateQuestion(
-  config: AIConfig,
-  noteContent: string
-): Promise<AIGenerateResult> {
-  const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent)
-  const parsed = extractJSON(raw)
-
+/** 导出为兼容 AIJudgeResult 格式（便于 ReviewResult 存储） */
+export function toJudgeResult(result: ScoreResult): AIJudgeResult {
   return {
-    question: parsed.question || '请概括这段笔记的核心内容',
-    answer: parsed.answer || noteContent.slice(0, 200),
-    keySentences: Array.isArray(parsed.keySentences) ? parsed.keySentences : [],
-    keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+    score: result.rating,
+    feedback: result.feedback,
+    matchedPoints: result.matchedPoints,
   }
 }
+</file>
 
-// ===== AI 笔记摘要 =====
-
-const SUMMARY_SYSTEM_PROMPT = `你是一个善于提炼重点的阅读助手。阅读以下笔记内容，生成一段简短的摘要（100-200字）。
-
-要求：
-- 抓住最核心的 2-4 个要点
-- 用简洁的中文表达
-- 不需要问候语和客套话
-- 直接返回摘要文本，不用 JSON 格式`
+<file path="src/services/startup.ts">
+import { useSettingsStore } from '@/stores/settings'
+import { importFolderFromPath } from './local-fs'
+import { loadAllNotes, clearCardsAndReviews } from './storage'
+import { cloneRepo } from './git'
 
 /**
- * 生成笔记的 AI 摘要
+ * 应用启动时自动导入笔记（根据用户设置）
  *
- * 失败时返回 null，调用方自行降级处理。
+ * - 本地模式：如果配置了 localNotePath 且路径发生变化或缓存为空，则扫描并导入
+ * - GitHub 模式：如果启用了 pullOnStartup，检查是否需要拉取（当前为占位实现）
+ *
+ * 导入过程异步执行，不阻塞 UI；错误静默处理，只输出控制台日志。
  */
-export async function generateSummary(
-  config: AIConfig,
-  noteContent: string
-): Promise<string | null> {
+export async function runStartupImport(): Promise<void> {
+  const settingsStore = useSettingsStore()
+
   try {
-    const raw = await callAI(config, SUMMARY_SYSTEM_PROMPT, noteContent)
-    // 清理可能的多余空白和换行
-    const cleaned = raw.trim().replace(/\n{3,}/g, '\n\n')
-    return cleaned || null
+    if (settingsStore.settings.noteSource === 'local') {
+      await importFromLocal(settingsStore)
+    } else if (settingsStore.settings.noteSource === 'github') {
+      await importFromGithub(settingsStore)
+    }
   } catch (e) {
-    console.warn('[AI] 生成摘要失败', e)
-    return null
+    console.warn('[SyncDeck] 启动导入失败，已跳过', e)
   }
 }
+
+async function importFromLocal(
+  settingsStore: ReturnType<typeof useSettingsStore>
+): Promise<void> {
+  const { localNotePath, lastImportedPath } = settingsStore.settings
+
+  if (!localNotePath) {
+    console.log('[SyncDeck] 未配置本地笔记路径，跳过启动导入')
+    return
+  }
+
+  // 路径未变且已有缓存笔记 → 跳过导入
+  if (lastImportedPath === localNotePath) {
+    const existingNotes = await loadAllNotes()
+    if (existingNotes.length > 0) {
+      console.log('[SyncDeck] 笔记路径未变化且缓存存在，跳过启动导入')
+      return
+    }
+    console.log('[SyncDeck] 笔记路径未变化但缓存为空，重新导入')
+  }
+
+  // 路径发生变化 → 清除旧卡片 + 重新导入
+  if (lastImportedPath !== localNotePath) {
+    console.log(
+      `[SyncDeck] 笔记路径变化: "${lastImportedPath}" → "${localNotePath}"，清除旧卡片并重新导入`
+    )
+    await clearCardsAndReviews()
+  }
+
+  try {
+    const notes = await importFolderFromPath(localNotePath)
+    // 记录导入结果（即使 0 篇也更新路径，避免每次启动都尝试扫描不存在的文件夹）
+    settingsStore.updateSettings({ lastImportedPath: localNotePath })
+    console.log(`[SyncDeck] 启动导入完成: ${notes.length} 篇笔记`)
+  } catch (e) {
+    console.warn(`[SyncDeck] 启动导入失败 (${localNotePath}):`, e)
+    // 仍然更新 lastImportedPath，防止每次启动都重试一个已知有问题的路径
+    settingsStore.updateSettings({ lastImportedPath: localNotePath })
+  }
+}
+
+async function importFromGithub(
+  settingsStore: ReturnType<typeof useSettingsStore>
+): Promise<void> {
+  const { pullOnStartup, githubToken, repos } = settingsStore.settings
+
+  if (!pullOnStartup) {
+    console.log('[SyncDeck] pullOnStartup 未启用，跳过 GitHub 启动拉取')
+    return
+  }
+
+  if (!githubToken) {
+    console.log('[SyncDeck] 未配置 GitHub Token，跳过启动拉取')
+    return
+  }
+
+  if (repos.length === 0) {
+    console.log('[SyncDeck] 未配置远程仓库，跳过启动拉取')
+    return
+  }
+
+  // 检查缓存是否已存在
+  const existingNotes = await loadAllNotes()
+  if (existingNotes.length > 0) {
+    console.log(`[SyncDeck] 已有 ${existingNotes.length} 篇笔记缓存，跳过启动拉取。可手动拉取更新。`)
+    return
+  }
+
+  // 逐个仓库拉取
+  let totalNotes = 0
+  for (const repo of repos) {
+    try {
+      const notes = await cloneRepo({
+        url: repo.url,
+        token: githubToken,
+        branch: repo.branch || 'main',
+        notePath: repo.notePath || '',
+      })
+      totalNotes += notes.length
+      console.log(`[SyncDeck] GitHub 拉取完成: ${repo.url} → ${notes.length} 篇笔记`)
+    } catch (e) {
+      console.warn(`[SyncDeck] GitHub 拉取失败 (${repo.url}):`, e)
+    }
+  }
+
+  if (totalNotes > 0) {
+    settingsStore.updateSettings({ lastImportedPath: `github:${repos.map(r => r.url).join(',')}` })
+  }
+  console.log(`[SyncDeck] GitHub 启动拉取总计: ${totalNotes} 篇笔记`)
+}
+
+/**
+ * 手动触发 GitHub 仓库同步（从设置页调用）
+ */
+export async function manualGithubSync(): Promise<{ total: number; errors: string[] }> {
+  const settingsStore = useSettingsStore()
+  const { githubToken, repos } = settingsStore.settings
+
+  if (!githubToken) {
+    return { total: 0, errors: ['未配置 GitHub Token'] }
+  }
+
+  if (repos.length === 0) {
+    return { total: 0, errors: ['未配置远程仓库'] }
+  }
+
+  let total = 0
+  const errors: string[] = []
+
+  for (const repo of repos) {
+    try {
+      const notes = await cloneRepo({
+        url: repo.url,
+        token: githubToken,
+        branch: repo.branch || 'main',
+        notePath: repo.notePath || '',
+      })
+      total += notes.length
+    } catch (e: any) {
+      errors.push(`${repo.url}: ${e.message || e}`)
+    }
+  }
+
+  return { total, errors }
+}
+</file>
+
+<file path="src/services/storage.ts">
+import localForage from 'localforage'
+import { toRaw } from 'vue'
+import type { Card, ReviewResult, NoteSource } from '@/types'
+
+// ===== 初始化存储实例 =====
+
+const cardStore = localForage.createInstance({ name: 'syncedeck-cards' })
+const noteStore = localForage.createInstance({ name: 'syncedeck-notes' })
+const reviewStore = localForage.createInstance({ name: 'syncedeck-reviews' })
+
+// ===== 卡片存储 =====
+
+export async function saveCards(cards: Card[]): Promise<void> {
+  for (const card of cards) {
+    await cardStore.setItem(card.id, toRaw(card))
+  }
+}
+
+export async function loadAllCards(): Promise<Card[]> {
+  const cards: Card[] = []
+  await cardStore.iterate<Card, void>((value) => {
+    cards.push(value)
+  })
+  return cards.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
+}
+
+export async function updateCard(card: Card): Promise<void> {
+  await cardStore.setItem(card.id, toRaw(card))
+}
+
+export async function removeCard(id: string): Promise<void> {
+  await cardStore.removeItem(id)
+}
+
+/** 根据 noteId 查找已存在的卡片（1 note → 1 card） */
+export async function findCardByNoteId(noteId: string): Promise<Card | null> {
+  let result: Card | null = null
+  await cardStore.iterate<Card, void>((card) => {
+    if (card.noteId === noteId) result = card
+  })
+  return result
+}
+
+// ===== 笔记源存储 =====
+
+export async function saveNotes(notes: NoteSource[]): Promise<void> {
+  for (const note of notes) {
+    await noteStore.setItem(note.id, note)
+  }
+}
+
+export async function loadAllNotes(): Promise<NoteSource[]> {
+  const notes: NoteSource[] = []
+  await noteStore.iterate<NoteSource, void>((value) => {
+    notes.push(value)
+  })
+  return notes
+}
+
+/** 轻量加载：仅包含文件树所需字段，不加载 content/rawBody */
+export interface NoteTreeItem {
+  id: string
+  path: string
+  fileName: string
+  repoName?: string
+  lastModified?: number
+}
+
+export async function loadNotesTree(): Promise<NoteTreeItem[]> {
+  const items: NoteTreeItem[] = []
+  await noteStore.iterate<NoteSource, void>((value) => {
+    items.push({
+      id: value.id,
+      path: value.path,
+      fileName: value.fileName,
+      repoName: value.repoName,
+      lastModified: value.lastModified,
+    })
+  })
+  return items
+}
+
+/** 按 ID 加载单篇笔记 */
+export async function loadNote(id: string): Promise<NoteSource | null> {
+  return noteStore.getItem<NoteSource>(id)
+}
+
+// ===== 复习记录存储 =====
+
+export async function saveReview(result: ReviewResult): Promise<void> {
+  const key = `${result.cardId}:${result.timestamp}`
+  await reviewStore.setItem(key, result)
+}
+
+export async function loadAllReviews(): Promise<ReviewResult[]> {
+  const reviews: ReviewResult[] = []
+  await reviewStore.iterate<ReviewResult, void>((value) => {
+    reviews.push(value)
+  })
+  return reviews.sort((a, b) => b.timestamp - a.timestamp)
+}
+
+// ===== 删除 =====
+
+/** 批量删除笔记（以及关联的卡片） */
+export async function removeNotes(ids: string[]): Promise<void> {
+  for (const id of ids) {
+    await noteStore.removeItem(id)
+    // 同步删除关联卡片：卡片 ID 格式为 card-{noteId}-{index}
+    // 遍历卡片存储，删除 noteId 匹配的卡片
+    await cardStore.iterate<{ noteId?: string }, void>((card, key) => {
+      if (card.noteId && ids.includes(card.noteId)) {
+        cardStore.removeItem(key)
+      }
+    })
+  }
+}
+
+export async function clearAll(): Promise<void> {
+  await cardStore.clear()
+  await noteStore.clear()
+  await reviewStore.clear()
+}
+
+/** 仅清除卡片和复习记录，保留笔记 */
+export async function clearCardsAndReviews(): Promise<void> {
+  await cardStore.clear()
+  await reviewStore.clear()
+  // 同步重置 Pinia 内存状态，防止跨路由的 store 单例保留旧数据
+  try {
+    const { useCardStore } = await import('@/stores/card')
+    useCardStore().reset()
+  } catch {
+    // 循环依赖保护：静默失败
+  }
+}
+</file>
+
+<file path="src/stores/settings.ts">
+import { defineStore } from 'pinia'
+import { ref, watch, toRaw } from 'vue'
+import type { UserSettings, GitRepoConfig } from '@/types'
+
+const STORAGE_KEY = 'syncedeck-settings'
+
+const DEFAULTS: UserSettings = {
+  noteSource: 'local',
+  localNotePath: '',
+  pullOnStartup: false,
+  githubToken: '',
+  repos: [],
+  aiApiKey: '',
+  aiBaseUrl: 'https://api.deepseek.com',
+  aiModel: 'deepseek-chat',
+  dailyNewCards: 20,
+  cardsPerGroup: 10,
+  targetDate: undefined,
+  lastImportedPath: '',
+}
+
+/** 防御性加载：逐字段校验，防止损坏数据导致运行时 crash */
+function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return { ...DEFAULTS, repos: [] }
+    const parsed = JSON.parse(raw)
+    return {
+      noteSource: parsed.noteSource === 'github' ? 'github' : 'local',
+      localNotePath: typeof parsed.localNotePath === 'string' ? parsed.localNotePath : '',
+      pullOnStartup: !!parsed.pullOnStartup,
+      githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
+      repos: Array.isArray(parsed.repos) ? parsed.repos : [],
+      aiApiKey: typeof parsed.aiApiKey === 'string' ? parsed.aiApiKey : '',
+      aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : DEFAULTS.aiBaseUrl,
+      aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : DEFAULTS.aiModel,
+      dailyNewCards: typeof parsed.dailyNewCards === 'number' ? parsed.dailyNewCards : DEFAULTS.dailyNewCards,
+      cardsPerGroup: typeof parsed.cardsPerGroup === 'number' ? parsed.cardsPerGroup : DEFAULTS.cardsPerGroup,
+      targetDate: parsed.targetDate || undefined,
+      lastImportedPath: typeof parsed.lastImportedPath === 'string' ? parsed.lastImportedPath : '',
+    }
+  } catch {
+    return { ...DEFAULTS, repos: [] }
+  }
+}
+
+export const useSettingsStore = defineStore('settings', () => {
+  const settings = ref<UserSettings>(loadSettings())
+
+  // 持久化：加 try-catch 防止任何序列化异常污染 localStorage
+  watch(
+    settings,
+    (val) => {
+      try {
+        const raw = toRaw(val)
+        const json = JSON.stringify(raw)
+        localStorage.setItem(STORAGE_KEY, json)
+      } catch (e) {
+        console.error('[SyncDeck] 保存设置失败，已跳过本次写入', e)
+      }
+    },
+    { deep: true }
+  )
+
+  function updateSettings(patch: Partial<UserSettings>) {
+    settings.value = { ...settings.value, ...patch }
+  }
+
+  function addRepo(repo: GitRepoConfig) {
+    settings.value.repos.push(repo)
+  }
+
+  function removeRepo(url: string) {
+    settings.value.repos = settings.value.repos.filter((r) => r.url !== url)
+  }
+
+  // 判断是否已完成基本配置
+  const isConfigured = () => {
+    return settings.value.githubToken.length > 0 || settings.value.aiApiKey.length > 0
+  }
+
+  return {
+    settings,
+    updateSettings,
+    addRepo,
+    removeRepo,
+    isConfigured,
+  }
+})
+</file>
+
+<file path="src/components/layout/AppLayout.vue">
+<template>
+  <div class="app-layout">
+    <!-- 顶部极简标题 -->
+    <header class="app-header" v-if="route.name === 'review'">
+      <h1 class="app-title serif">SyncDeck</h1>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="app-main">
+      <router-view />
+    </main>
+
+    <!-- 底部禅意导航栏 -->
+    <nav class="tab-bar">
+      <router-link to="/" class="tab-item" active-class="active">
+        <BookHeart :size="22" :stroke-width="1.5" />
+        <span class="tab-label">复习</span>
+      </router-link>
+      <router-link to="/notes" class="tab-item" active-class="active">
+        <Library :size="22" :stroke-width="1.5" />
+        <span class="tab-label">文库</span>
+      </router-link>
+      <router-link to="/settings" class="tab-item" active-class="active">
+        <Settings2 :size="22" :stroke-width="1.5" />
+        <span class="tab-label">设定</span>
+      </router-link>
+    </nav>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { useRoute } from 'vue-router'
+import { BookHeart, Library, Settings2 } from 'lucide-vue-next'
+
+const route = useRoute()
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.app-layout {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: @color-bg;
+  overflow: hidden;
+}
+
+// ===== 顶部极简标题 =====
+.app-header {
+  display: flex;
+  justify-content: center;
+  padding: @space-lg @space-lg 0;
+  flex-shrink: 0;
+
+  .app-title {
+    font-size: @font-size-lg;
+    color: @color-text-primary;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+}
+
+.serif {
+  font-family: @font-family-serif;
+}
+
+// ===== 主内容区 =====
+.app-main {
+  flex: 1;
+  overflow: hidden;
+}
+
+// ===== 底部禅意导航栏 =====
+.tab-bar {
+  display: flex;
+  background: @color-bg-card;
+  border-top: 1px solid @color-border;
+  padding-bottom: env(safe-area-inset-bottom);
+  flex-shrink: 0;
+}
+
+.tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 0;
+  color: @color-text-muted;
+  text-decoration: none;
+  transition: all @transition-fast;
+
+  &:hover {
+    color: @color-text-secondary;
+  }
+
+  &.active {
+    color: @color-text-primary;
+
+    svg {
+      transform: translateY(-2px);
+      transition: transform @transition-fast;
+    }
+  }
+
+  .tab-label {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    font-weight: 500;
+  }
+}
+</style>
 </file>
 
 <file path="src/services/git.ts">
@@ -2892,8 +3337,19 @@ async function githubAPI(
   return response.json()
 }
 
+interface TreeItem {
+  path: string
+  mode: string
+  type: 'blob' | 'tree'
+  sha: string
+  size?: number
+}
+
 /**
- * 递归获取仓库目录下所有 .md 文件
+ * 使用 Git Trees API 一次性获取仓库全部文件树（O(1) 请求）
+ *
+ * 相比递归调用 /contents API，Trees API 一次请求即可拿到
+ * 整个仓库的扁平文件列表，彻底避免 Rate Limit 问题。
  */
 async function listMdFiles(
   token: string,
@@ -2902,28 +3358,34 @@ async function listMdFiles(
   branch: string,
   notePath: string
 ): Promise<GitHubContent[]> {
-  const allFiles: GitHubContent[] = []
+  // 使用 Git Trees API：一次请求获取完整文件树
+  const data = await githubAPI(
+    token,
+    `/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`
+  )
 
-  async function walk(dirPath: string) {
-    const contents: GitHubContent[] = await githubAPI(
-      token,
-      `/repos/${owner}/${repo}/contents/${dirPath}?ref=${branch}`
-    )
+  const tree: TreeItem[] = data.tree || []
 
-    // API 可能返回单个文件或数组
-    const items = Array.isArray(contents) ? contents : [contents]
+  // 前端过滤 .md 文件 + 限定 notePath 目录
+  const prefix = notePath ? notePath.replace(/\/$/, '') + '/' : ''
+  const mdFiles: GitHubContent[] = []
 
-    for (const item of items) {
-      if (item.type === 'file' && item.name.endsWith('.md')) {
-        allFiles.push(item)
-      } else if (item.type === 'dir' && !item.name.startsWith('.')) {
-        await walk(item.path)
-      }
-    }
+  for (const item of tree) {
+    if (item.type !== 'blob') continue
+    if (!item.path.endsWith('.md')) continue
+    if (item.path.startsWith('.')) continue
+    if (prefix && !item.path.startsWith(prefix)) continue
+
+    const name = item.path.split('/').pop() || item.path
+    mdFiles.push({
+      name,
+      path: item.path,
+      type: 'file',
+      download_url: `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${item.path}`,
+    })
   }
 
-  await walk(notePath || '')
-  return allFiles
+  return mdFiles
 }
 
 /**
@@ -3041,156 +3503,139 @@ export async function checkForUpdates(
 }
 </file>
 
-<file path="src/services/startup.ts">
-import { useSettingsStore } from '@/stores/settings'
-import { importFolderFromPath } from './local-fs'
-import { loadAllNotes } from './storage'
-import { cloneRepo } from './git'
+<file path="src/services/markdown.ts">
+import MarkdownIt from 'markdown-it'
+import { load as yamlLoad } from 'js-yaml'
+import taskLists from 'markdown-it-task-lists'
+import markdownItMark from 'markdown-it-mark'
+import markdownItKatex from 'markdown-it-katex'
+import type { NoteSource } from '@/types'
+
+const md = new MarkdownIt({
+  html: true,
+  breaks: true,
+  linkify: true,
+})
+  .use(taskLists, { enabled: true })
+  .use(markdownItMark)
+  .use(markdownItKatex)
 
 /**
- * 应用启动时自动导入笔记（根据用户设置）
- *
- * - 本地模式：如果配置了 localNotePath 且路径发生变化或缓存为空，则扫描并导入
- * - GitHub 模式：如果启用了 pullOnStartup，检查是否需要拉取（当前为占位实现）
- *
- * 导入过程异步执行，不阻塞 UI；错误静默处理，只输出控制台日志。
+ * 预处理 Markdown 文本：双向链接 + 提示块
+ * 在 markdown-it 渲染前执行
  */
-export async function runStartupImport(): Promise<void> {
-  const settingsStore = useSettingsStore()
-
-  try {
-    if (settingsStore.settings.noteSource === 'local') {
-      await importFromLocal(settingsStore)
-    } else if (settingsStore.settings.noteSource === 'github') {
-      await importFromGithub(settingsStore)
+function preprocessMarkdown(content: string): string {
+  // 1. Wikilinks: [[目标笔记]] 或 [[目标笔记|显示文本]]
+  content = content.replace(
+    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+    (_, target: string, alias: string) => {
+      const display = alias || target
+      return `<span class="wikilink" data-target="${target.trim()}">${display.trim()}</span>`
     }
-  } catch (e) {
-    console.warn('[SyncDeck] 启动导入失败，已跳过', e)
-  }
-}
+  )
 
-async function importFromLocal(
-  settingsStore: ReturnType<typeof useSettingsStore>
-): Promise<void> {
-  const { localNotePath, lastImportedPath } = settingsStore.settings
+  // 2. Callouts: > [!type] 标题\n> 内容行
+  // 🌟 负向先行断言：匹配直到空行或下一个 Callout，完美包容 Obsidian"懒惰块引用"
+  //    (?!\r?\n\r?\n|^>\s*\[!) 逐字符检查：不消耗，只是"往前看一眼"
+  //    确保不会在行尾提前截断（$ 在 gm 模式下匹配行尾而非文末）
+  const calloutRegex = /^>\s*\[!(.*?)\](.*?)\r?\n((?:(?!\r?\n\r?\n|^>\s*\[!)[\s\S])*)/gm
 
-  if (!localNotePath) {
-    console.log('[SyncDeck] 未配置本地笔记路径，跳过启动导入')
-    return
-  }
+  content = content.replace(
+    calloutRegex,
+    (_, typeStr: string, titleStr: string, bodyStr: string) => {
+      const type = (typeStr.trim() || 'info').toLowerCase()
 
-  // 路径未变且已有缓存笔记 → 跳过导入
-  if (lastImportedPath === localNotePath) {
-    const existingNotes = await loadAllNotes()
-    if (existingNotes.length > 0) {
-      console.log('[SyncDeck] 笔记路径未变化且缓存存在，跳过启动导入')
-      return
+      // 剔除标题中用户习惯性加上的 # 前缀
+      let title = titleStr.trim().replace(/^#+\s*/, '')
+      if (!title) {
+        title = type.charAt(0).toUpperCase() + type.slice(1)
+      }
+
+      // 清除正文行首可能存在的 > 引用标记（兼容写了 > 和没写 > 的行）
+      const innerText = bodyStr.replace(/^>\s?/gm, '')
+
+      // 提前渲染：标题用 renderInline（单行 inline），正文用 render（多段落块）
+      const titleHtml = md.renderInline(title)
+      const innerHtml = md.render(innerText)
+
+      // 紧凑拼接，末尾 \n\n 防止吞噬后续正常段落
+      return `<div class="callout callout-${type}"><div class="callout-title">${titleHtml}</div><div class="callout-content">${innerHtml}</div></div>\n\n`
     }
-    console.log('[SyncDeck] 笔记路径未变化但缓存为空，重新导入')
-  }
+  )
 
-  // 路径发生变化 → 需要导入
-  if (lastImportedPath !== localNotePath) {
-    console.log(
-      `[SyncDeck] 笔记路径变化: "${lastImportedPath}" → "${localNotePath}"，开始导入`
-    )
-  }
-
-  try {
-    const notes = await importFolderFromPath(localNotePath)
-    // 记录导入结果（即使 0 篇也更新路径，避免每次启动都尝试扫描不存在的文件夹）
-    settingsStore.updateSettings({ lastImportedPath: localNotePath })
-    console.log(`[SyncDeck] 启动导入完成: ${notes.length} 篇笔记`)
-  } catch (e) {
-    console.warn(`[SyncDeck] 启动导入失败 (${localNotePath}):`, e)
-    // 仍然更新 lastImportedPath，防止每次启动都重试一个已知有问题的路径
-    settingsStore.updateSettings({ lastImportedPath: localNotePath })
-  }
-}
-
-async function importFromGithub(
-  settingsStore: ReturnType<typeof useSettingsStore>
-): Promise<void> {
-  const { pullOnStartup, githubToken, repos } = settingsStore.settings
-
-  if (!pullOnStartup) {
-    console.log('[SyncDeck] pullOnStartup 未启用，跳过 GitHub 启动拉取')
-    return
-  }
-
-  if (!githubToken) {
-    console.log('[SyncDeck] 未配置 GitHub Token，跳过启动拉取')
-    return
-  }
-
-  if (repos.length === 0) {
-    console.log('[SyncDeck] 未配置远程仓库，跳过启动拉取')
-    return
-  }
-
-  // 检查缓存是否已存在
-  const existingNotes = await loadAllNotes()
-  if (existingNotes.length > 0) {
-    console.log(`[SyncDeck] 已有 ${existingNotes.length} 篇笔记缓存，跳过启动拉取。可手动拉取更新。`)
-    return
-  }
-
-  // 逐个仓库拉取
-  let totalNotes = 0
-  for (const repo of repos) {
-    try {
-      const notes = await cloneRepo({
-        url: repo.url,
-        token: githubToken,
-        branch: repo.branch || 'main',
-        notePath: repo.notePath || '',
-      })
-      totalNotes += notes.length
-      console.log(`[SyncDeck] GitHub 拉取完成: ${repo.url} → ${notes.length} 篇笔记`)
-    } catch (e) {
-      console.warn(`[SyncDeck] GitHub 拉取失败 (${repo.url}):`, e)
-    }
-  }
-
-  if (totalNotes > 0) {
-    settingsStore.updateSettings({ lastImportedPath: `github:${repos.map(r => r.url).join(',')}` })
-  }
-  console.log(`[SyncDeck] GitHub 启动拉取总计: ${totalNotes} 篇笔记`)
+  return content
 }
 
 /**
- * 手动触发 GitHub 仓库同步（从设置页调用）
+ * 渲染 Markdown 为 HTML（卡片背面/笔记详情共用）
  */
-export async function manualGithubSync(): Promise<{ total: number; errors: string[] }> {
-  const settingsStore = useSettingsStore()
-  const { githubToken, repos } = settingsStore.settings
+export function renderMarkdown(content: string): string {
+  const processed = preprocessMarkdown(content)
+  return md.render(processed)
+}
 
-  if (!githubToken) {
-    return { total: 0, errors: ['未配置 GitHub Token'] }
+// ===== 以下为 Markdown → NoteSource 解析工具 =====
+
+/**
+ * 解析 YAML frontmatter 块（--- 包裹）
+ */
+function parseFrontmatter(content: string): {
+  frontmatter: Record<string, any>
+  body: string
+} {
+  const match = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/)
+  if (!match) return { frontmatter: {}, body: content }
+
+  const body = content.slice(match[0].length)
+
+  try {
+    const result = yamlLoad(match[1])
+    const frontmatter = typeof result === 'object' && result !== null ? result as Record<string, any> : {}
+    return { frontmatter, body }
+  } catch {
+    // 解析失败时返回空 frontmatter，不丢失正文
+    return { frontmatter: {}, body }
   }
+}
 
-  if (repos.length === 0) {
-    return { total: 0, errors: ['未配置远程仓库'] }
+/**
+ * 去除 HTML 标签，返回纯文本
+ */
+export function stripHtml(html: string): string {
+  return html.replace(/<[^>]*>/g, '').trim()
+}
+
+/**
+ * 单篇 Markdown → NoteSource
+ */
+export function parseMarkdownNote(
+  raw: string,
+  filePath: string,
+  repoName?: string
+): NoteSource {
+  const { frontmatter, body } = parseFrontmatter(raw)
+  const html = renderMarkdown(body)
+  const plainText = stripHtml(html)
+  const fileName = filePath.split('/').pop() || filePath
+
+  return {
+    id: `${repoName || 'local'}:${filePath}`,
+    path: filePath,
+    fileName,
+    content: plainText,
+    rawBody: body,
+    frontmatter,
+    repoName,
   }
+}
 
-  let total = 0
-  const errors: string[] = []
-
-  for (const repo of repos) {
-    try {
-      const notes = await cloneRepo({
-        url: repo.url,
-        token: githubToken,
-        branch: repo.branch || 'main',
-        notePath: repo.notePath || '',
-      })
-      total += notes.length
-    } catch (e: any) {
-      errors.push(`${repo.url}: ${e.message || e}`)
-    }
-  }
-
-  return { total, errors }
+/**
+ * 批量解析 Markdown 文件
+ */
+export function parseBatch(
+  files: { path: string; content: string; repoName?: string }[]
+): NoteSource[] {
+  return files.map((f) => parseMarkdownNote(f.content, f.path, f.repoName))
 }
 </file>
 
@@ -3268,7 +3713,7 @@ export async function manualGithubSync(): Promise<{ total: number; errors: strin
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { loadAllNotes } from '@/services/storage'
+import { loadAllNotes, loadNote as loadNoteById } from '@/services/storage'
 import { renderMarkdown } from '@/services/markdown'
 import { generateSummary } from '@/services/ai'
 import { useSettingsStore } from '@/stores/settings'
@@ -3287,8 +3732,15 @@ const aiConfigured = computed(() => !!settingsStore.settings.aiApiKey)
 
 async function loadNote() {
   const id = decodeURIComponent(route.params.id as string)
-  allNotes.value = await loadAllNotes()
-  note.value = allNotes.value.find((n) => n.id === id) || null
+  // 优化：按 ID 精确加载单篇笔记，避免将全部笔记读入内存
+  const single = await loadNoteById(id)
+  if (single) {
+    note.value = single
+  } else {
+    // fallback: 兼容旧卡片 ID 格式
+    allNotes.value = await loadAllNotes()
+    note.value = allNotes.value.find((n) => n.id === id) || null
+  }
 }
 
 onMounted(loadNote)
@@ -3865,696 +4317,6 @@ function onWikilinkClick(e: MouseEvent) {
 </style>
 </file>
 
-<file path="src/views/NotesView.vue">
-<template>
-  <div class="notes-view">
-    <header class="notes-header">
-      <h2>笔记</h2>
-      <div class="notes-header-right">
-        <span class="notes-count" v-if="notes.length">{{ notes.length }} 篇</span>
-        <button class="btn-import" @click="handleImport" :disabled="importing">
-          {{ importing ? '导入中...' : '+ 导入' }}
-        </button>
-      </div>
-    </header>
-
-    <!-- 错误信息 -->
-    <div v-if="errorMsg" class="import-error">
-      <span>{{ errorMsg }}</span>
-      <button class="btn-dismiss" @click="errorMsg = ''">✕</button>
-    </div>
-
-    <!-- 导入状态 -->
-    <div v-if="importing" class="import-status">
-      <div class="spinner" />
-      <span>正在扫描 Markdown 文件...</span>
-    </div>
-
-    <!-- 空状态 -->
-    <div v-else-if="notes.length === 0" class="notes-empty">
-      <div class="empty-icon">📂</div>
-      <p class="empty-title">暂无笔记</p>
-      <p class="empty-desc">点击上方按钮，选择本地笔记文件夹<br />支持 Obsidian、Notion 导出的 .md 文件</p>
-      <p class="empty-debug" v-if="debugInfo">{{ debugInfo }}</p>
-    </div>
-
-    <!-- 文件树 + 搜索 -->
-    <template v-else>
-      <!-- 快速搜索 -->
-      <div class="notes-search">
-        <Search :size="15" :stroke-width="1.5" class="search-icon" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          class="search-input"
-          placeholder="搜索笔记文件名或内容..."
-        />
-        <button
-          v-if="searchQuery"
-          class="search-clear"
-          @click="searchQuery = ''"
-        >
-          <X :size="14" :stroke-width="1.5" />
-        </button>
-      </div>
-
-      <!-- 有搜索关键词 → 平铺搜索结果（含内容片段） -->
-      <template v-if="searchQuery.trim()">
-        <div class="search-hint">
-          找到 {{ searchResults.length }} 篇匹配笔记
-        </div>
-        <div class="search-results" v-if="searchResults.length > 0">
-          <router-link
-            v-for="result in searchResults"
-            :key="result.note.id"
-            :to="`/notes/${result.note.id}`"
-            class="search-result-item"
-          >
-            <div class="result-header">
-              <FileText :size="14" :stroke-width="1.5" class="result-icon" />
-              <span class="result-name">{{ result.note.fileName }}</span>
-              <span class="result-path">{{ folderPath(result.note.path) }}</span>
-            </div>
-            <p v-if="result.snippet" class="result-snippet">{{ result.snippet }}</p>
-          </router-link>
-        </div>
-        <div v-else class="search-empty">
-          <p>未找到匹配的笔记</p>
-        </div>
-      </template>
-
-      <!-- 无搜索 → 文件树 -->
-      <template v-else>
-        <div class="notes-tree-wrapper">
-          <FileTree
-            :notes="notes"
-            :active-id="activeId"
-            @select="activeId = $event"
-            @contextmenu="onFolderContextMenu"
-          />
-        </div>
-      </template>
-    </template>
-
-    <!-- 右键/长按菜单 -->
-    <ContextMenu ref="contextMenuRef" />
-  </div>
-</template>
-
-<script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { loadAllNotes, removeNotes } from '@/services/storage'
-import { importFolder } from '@/services/local-fs'
-import FileTree from '@/components/notes/FileTree.vue'
-import ContextMenu from '@/components/notes/ContextMenu.vue'
-import { collectNoteIds } from '@/utils/tree'
-import { Search, X, FileText } from 'lucide-vue-next'
-import type { NoteSource } from '@/types'
-import type { TreeNode } from '@/utils/tree'
-
-const notes = ref<NoteSource[]>([])
-const importing = ref(false)
-const activeId = ref<string>()
-const errorMsg = ref('')
-const debugInfo = ref('')
-const searchQuery = ref('')
-const contextMenuRef = ref<InstanceType<typeof ContextMenu>>()
-
-/** 搜索结果：按文件名/路径/正文内容匹配，附带上下文片段 */
-interface SearchResult {
-  note: NoteSource
-  snippet: string
-}
-
-const searchResults = computed<SearchResult[]>(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return []
-
-  return notes.value
-    .map((n) => {
-      const inName = n.fileName.toLowerCase().includes(q)
-      const inPath = n.path.toLowerCase().includes(q)
-      const contentIdx = n.content.toLowerCase().indexOf(q)
-
-      if (!inName && !inPath && contentIdx === -1) return null
-
-      // 提取包含关键词的内容片段（前后各 30 字）
-      let snippet = ''
-      if (contentIdx >= 0) {
-        const start = Math.max(0, contentIdx - 30)
-        const end = Math.min(n.content.length, contentIdx + q.length + 30)
-        snippet = (start > 0 ? '...' : '') + n.content.slice(start, end) + (end < n.content.length ? '...' : '')
-      } else if (inName || inPath) {
-        snippet = n.content.slice(0, 80) + (n.content.length > 80 ? '...' : '')
-      }
-
-      return { note: n, snippet }
-    })
-    .filter((r): r is SearchResult => r !== null)
-})
-
-/** 提取文件夹路径（去掉文件名） */
-function folderPath(fullPath: string): string {
-  const normalized = fullPath.replace(/\\/g, '/')
-  const lastSlash = normalized.lastIndexOf('/')
-  return lastSlash > 0 ? normalized.slice(0, lastSlash + 1) : ''
-}
-
-onMounted(async () => {
-  await reloadNotes()
-})
-
-async function reloadNotes() {
-  try {
-    const loaded = await loadAllNotes()
-    notes.value = loaded
-    debugInfo.value =
-      loaded.length > 0 ? '' : `已加载 0 条笔记 (${new Date().toLocaleTimeString()})`
-  } catch (e: any) {
-    errorMsg.value = `加载失败: ${e.message || e}`
-  }
-}
-
-async function handleImport() {
-  importing.value = true
-  errorMsg.value = ''
-  debugInfo.value = ''
-  try {
-    const imported = await importFolder()
-    if (imported.length > 0) {
-      notes.value = imported
-    } else {
-      debugInfo.value = '未找到 .md 文件，请确认所选文件夹包含 Markdown 文件'
-    }
-  } catch (e: any) {
-    errorMsg.value = `导入失败: ${e.message || e}`
-    console.error('Import error:', e)
-  } finally {
-    importing.value = false
-  }
-}
-
-// ===== 右键菜单 / 长按 =====
-function onFolderContextMenu(node: TreeNode, event: { x: number; y: number }) {
-  if (node.isDirectory) {
-    const childCount = collectNoteIds(node).length
-    contextMenuRef.value?.open(event, [
-      {
-        label: `删除文件夹（${childCount} 篇笔记）`,
-        icon: '🗑',
-        danger: true,
-        action: () => confirmDelete(node),
-      },
-    ])
-  } else if (node.note) {
-    contextMenuRef.value?.open(event, [
-      {
-        label: '删除笔记',
-        icon: '🗑',
-        danger: true,
-        action: () => confirmDeleteFile(node),
-      },
-    ])
-  }
-}
-
-/** 删除文件夹及其下所有笔记 */
-async function confirmDelete(node: TreeNode) {
-  const ids = collectNoteIds(node)
-  if (ids.length === 0) return
-
-  const confirmed = window.confirm(
-    `确认删除文件夹 "${node.name}"？\n\n将同时删除其中的 ${ids.length} 篇笔记，此操作不可撤销。`
-  )
-  if (!confirmed) return
-
-  await doDelete(ids)
-}
-
-/** 删除单篇笔记 */
-async function confirmDeleteFile(node: TreeNode) {
-  const id = node.note?.id
-  if (!id) return
-
-  const confirmed = window.confirm(
-    `确认删除笔记 "${node.name}"？\n\n此操作不可撤销。`
-  )
-  if (!confirmed) return
-
-  await doDelete([id])
-}
-
-async function doDelete(ids: string[]) {
-  try {
-    await removeNotes(ids)
-    await reloadNotes()
-  } catch (e: any) {
-    errorMsg.value = `删除失败: ${e.message || e}`
-  }
-}
-</script>
-
-<style lang="less" scoped>
-@import '@/styles/variables.less';
-
-.notes-view {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-// ===== 头部 =====
-.notes-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: @space-lg @space-lg @space-md;
-  flex-shrink: 0;
-
-  h2 {
-    font-size: @font-size-xl;
-    font-weight: 700;
-  }
-}
-
-.notes-header-right {
-  display: flex;
-  align-items: center;
-  gap: @space-sm;
-}
-
-.notes-count {
-  font-size: @font-size-sm;
-  color: @color-text-muted;
-}
-
-.btn-import {
-  padding: @space-xs @space-md;
-  background: @color-accent;
-  color: @color-bg-card;
-  border-radius: @radius-sm;
-  font-size: @font-size-sm;
-  font-weight: 500;
-  transition: background @transition-fast;
-
-  &:hover:not(:disabled) {
-    background: @color-accent-hover;
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-}
-
-// ===== 错误 / 状态 =====
-.import-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 @space-lg;
-  padding: @space-sm @space-md;
-  background: rgba(225, 112, 85, 0.15);
-  border: 1px solid @color-danger;
-  border-radius: @radius-sm;
-  font-size: @font-size-sm;
-  color: @color-danger;
-}
-
-.btn-dismiss {
-  color: @color-danger;
-  font-size: 14px;
-  padding: 2px 6px;
-}
-
-.import-status {
-  display: flex;
-  align-items: center;
-  gap: @space-sm;
-  padding: @space-md @space-lg;
-  color: @color-text-secondary;
-  font-size: @font-size-sm;
-
-  .spinner {
-    width: 16px;
-    height: 16px;
-    border: 2px solid @color-border;
-    border-top-color: @color-accent;
-    border-radius: 50%;
-    animation: spin 0.6s linear infinite;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-// ===== 搜索框 =====
-.notes-search {
-  display: flex;
-  align-items: center;
-  margin: 0 @space-lg @space-sm;
-  padding: @space-xs @space-md;
-  background: @color-surface;
-  border: 1px solid transparent;
-  border-radius: @radius-sm;
-  transition: border-color @transition-fast;
-  flex-shrink: 0;
-
-  &:focus-within {
-    border-color: @color-accent;
-    background: @color-bg-card;
-  }
-}
-
-.search-icon {
-  color: @color-text-muted;
-  flex-shrink: 0;
-  margin-right: @space-sm;
-}
-
-.search-input {
-  flex: 1;
-  background: none;
-  border: none;
-  outline: none;
-  color: @color-text-primary;
-  font-size: @font-size-sm;
-  font-family: inherit;
-
-  &::placeholder {
-    color: @color-text-muted;
-  }
-}
-
-.search-clear {
-  display: flex;
-  align-items: center;
-  color: @color-text-muted;
-  padding: 2px;
-  border-radius: @radius-full;
-  flex-shrink: 0;
-
-  &:hover {
-    color: @color-text-primary;
-    background: rgba(58, 53, 47, 0.06);
-  }
-}
-
-.search-hint {
-  font-size: @font-size-xs;
-  color: @color-text-muted;
-  padding: 0 @space-lg @space-sm;
-  flex-shrink: 0;
-}
-
-// ===== 搜索结果列表 =====
-.search-results {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 @space-lg;
-  -webkit-overflow-scrolling: touch;
-}
-
-.search-result-item {
-  display: block;
-  padding: @space-md;
-  margin-bottom: @space-xs;
-  background: @color-bg-card;
-  border: 1px solid @color-border;
-  border-radius: @radius-sm;
-  text-decoration: none;
-  transition: all @transition-fast;
-
-  &:hover {
-    border-color: @color-accent;
-    box-shadow: @shadow-card;
-  }
-}
-
-.result-header {
-  display: flex;
-  align-items: center;
-  gap: @space-xs;
-  margin-bottom: @space-xs;
-}
-
-.result-icon {
-  color: @color-text-muted;
-  flex-shrink: 0;
-}
-
-.result-name {
-  font-size: @font-size-sm;
-  font-weight: 600;
-  color: @color-text-primary;
-  flex-shrink: 0;
-}
-
-.result-path {
-  font-size: 11px;
-  color: @color-text-muted;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 140px;
-}
-
-.result-snippet {
-  font-size: @font-size-xs;
-  color: @color-text-secondary;
-  line-height: 1.6;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.search-empty {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: @color-text-muted;
-  font-size: @font-size-sm;
-}
-
-// ===== 空状态 =====
-.notes-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: @color-text-muted;
-
-  .empty-icon {
-    font-size: 48px;
-    margin-bottom: @space-md;
-  }
-
-  .empty-title {
-    font-size: @font-size-lg;
-    color: @color-text-secondary;
-    margin-bottom: @space-sm;
-  }
-
-  .empty-desc {
-    font-size: @font-size-sm;
-    line-height: 1.6;
-  }
-
-  .empty-debug {
-    margin-top: @space-lg;
-    font-size: @font-size-xs;
-    color: @color-text-muted;
-  }
-}
-
-// ===== 文件树容器 =====
-.notes-tree-wrapper {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 @space-xs @space-md;
-  -webkit-overflow-scrolling: touch;
-}
-</style>
-</file>
-
-<file path="src/views/ReviewView.vue">
-<template>
-  <div class="review-view">
-    <!-- 加载中 -->
-    <div v-if="loading" class="gen-status">
-      <div class="spinner" />
-      <p>加载卡片...</p>
-    </div>
-
-    <!-- 无笔记：引导导入 -->
-    <div v-else-if="!notesExist" class="gen-prompt">
-      <div class="gen-icon">📇</div>
-      <p class="gen-title">暂无复习素材</p>
-      <p class="gen-desc">导入 Markdown 笔记后，AI 将按需为您生成复习卡片</p>
-      <router-link to="/settings" class="btn-generate" style="display: inline-block; text-decoration: none;">
-        ⚙ 去导入笔记
-      </router-link>
-    </div>
-
-    <!-- 卡片栈（JIT：卡片在展示时按需 AI 生成） -->
-    <CardStack v-else />
-  </div>
-</template>
-
-<script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useCardStore } from '@/stores/card'
-import { useSettingsStore } from '@/stores/settings'
-import { loadAllNotes, loadAllCards } from '@/services/storage'
-import CardStack from '@/components/card/CardStack.vue'
-
-const cardStore = useCardStore()
-const settingsStore = useSettingsStore()
-
-const loading = ref(true)
-const notesExist = ref(false)
-
-onMounted(async () => {
-  try {
-    // 1. 加载已有卡片
-    const savedCards = await loadAllCards()
-    const hasGeneratedCards = savedCards.some((c) => c.aiGenerated)
-
-    if (hasGeneratedCards) {
-      // 已有 AI 生成的卡片，直接进入复习
-      cardStore.loadCards(savedCards)
-      loading.value = false
-      // 后台检查是否有新笔记需要创建 pending 卡片
-      checkNewNotes()
-      return
-    }
-
-    // 2. 无 AI 卡片 → 加载笔记，按需创建 pending 卡片
-    const notes = await loadAllNotes()
-    notesExist.value = notes.length > 0
-
-    if (notes.length > 0) {
-      // ensureCardsForNotes 会加载已有 pending 卡片 + 为新笔记创建 pending 卡片
-      // 卡片已直接加入 store 队列，无需再 loadCards
-      const dailyLimit = settingsStore.settings.dailyNewCards || 20
-      await cardStore.ensureCardsForNotes(
-        notes.map(n => ({ id: n.id, fileName: n.fileName })),
-        dailyLimit
-      )
-
-      // 立即触发首张卡片的 AI 处理（后续卡片由 CardStack 的 watch 驱动）
-      if (cardStore.currentCard && !cardStore.currentCard.aiGenerated) {
-        cardStore.processPendingCard(cardStore.currentCard)
-      }
-    } else {
-      cardStore.loadCards([])
-    }
-
-    loading.value = false
-  } catch (e) {
-    console.warn('[ReviewView] 加载失败', e)
-    loading.value = false
-  }
-})
-
-/** 静默检查是否有新笔记需要建卡（已有复习中的卡片时调用） */
-async function checkNewNotes() {
-  try {
-    const notes = await loadAllNotes()
-    if (notes.length === 0) return
-    const dailyLimit = settingsStore.settings.dailyNewCards || 20
-    await cardStore.ensureCardsForNotes(
-      notes.map(n => ({ id: n.id, fileName: n.fileName })),
-      dailyLimit
-    )
-  } catch {
-    // 静默失败
-  }
-}
-</script>
-
-<style lang="less" scoped>
-@import '@/styles/variables.less';
-
-.review-view {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-// ===== 生成提示页（无笔记） =====
-.gen-prompt {
-  text-align: center;
-  color: @color-text-muted;
-  max-width: 280px;
-}
-
-.gen-icon {
-  font-size: 56px;
-  margin-bottom: @space-lg;
-}
-
-.gen-title {
-  font-size: @font-size-lg;
-  color: @color-text-secondary;
-  margin-bottom: @space-sm;
-  font-weight: 600;
-}
-
-.gen-desc {
-  font-size: @font-size-sm;
-  line-height: 1.6;
-  margin-bottom: @space-xl;
-}
-
-.btn-generate {
-  padding: @space-sm @space-xl;
-  border-radius: @radius-sm;
-  font-size: @font-size-base;
-  font-weight: 600;
-  background: @color-accent;
-  color: @color-bg-card;
-  transition: all @transition-fast;
-
-  &:hover { background: @color-accent-hover; transform: scale(1.03); }
-}
-
-// ===== 加载状态 =====
-.gen-status {
-  text-align: center;
-  color: @color-text-secondary;
-
-  p {
-    margin: @space-md 0 @space-xs;
-    font-size: @font-size-sm;
-  }
-
-  .spinner {
-    width: 32px; height: 32px;
-    border: 3px solid @color-border;
-    border-top-color: @color-accent;
-    border-radius: 50%;
-    animation: spin 0.7s linear infinite;
-    margin: 0 auto;
-  }
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-</style>
-</file>
-
 <file path="src/views/SettingsView.vue">
 <template>
   <div class="settings-view">
@@ -4619,11 +4381,23 @@ async function checkNewNotes() {
           </div>
           <div class="menu-text">
             <span class="menu-title">复习节奏</span>
-            <span class="menu-desc">每日 {{ settingsStore.settings.dailyNewCards }} 张新卡片</span>
+            <span class="menu-desc">每日 {{ settingsStore.settings.dailyNewCards }} 张 · 每组 {{ settingsStore.settings.cardsPerGroup }} 张</span>
           </div>
           <ChevronRight :size="16" :stroke-width="1.5" class="menu-chevron" />
         </button>
       </div>
+
+      <!-- 快捷键 -->
+      <button class="menu-item" @click="openModal('shortcuts')">
+        <div class="menu-icon menu-icon--shortcuts">
+          <Keyboard :size="20" :stroke-width="1.5" />
+        </div>
+        <div class="menu-text">
+          <span class="menu-title">快捷键</span>
+          <span class="menu-desc">键盘操作指南</span>
+        </div>
+        <ChevronRight :size="16" :stroke-width="1.5" class="menu-chevron" />
+      </button>
 
       <!-- 关于 -->
       <section class="about-section">
@@ -4825,6 +4599,58 @@ async function checkNewNotes() {
           <span>200</span>
         </div>
       </div>
+
+      <div class="form-group">
+        <label>每组卡片数（存档点）</label>
+        <p class="form-hint form-hint--block">
+          每复习完一组后弹出休息提示，像游戏关卡一样切割复习任务。
+        </p>
+        <div class="number-input-lg">
+          <button class="num-btn" @click="local.cardsPerGroup = Math.max(5, local.cardsPerGroup - 5)">−</button>
+          <span class="num-value">{{ local.cardsPerGroup }}</span>
+          <button class="num-btn" @click="local.cardsPerGroup = Math.min(50, local.cardsPerGroup + 5)">+</button>
+        </div>
+        <input
+          v-model.number="local.cardsPerGroup"
+          type="range"
+          min="5"
+          max="50"
+          step="5"
+          class="range-slider"
+        />
+        <div class="range-labels">
+          <span>5</span>
+          <span>50</span>
+        </div>
+      </div>
+    </ConfigModal>
+
+    <!-- ========================== -->
+    <!-- ===== 快捷键 Modal ===== -->
+    <!-- ========================== -->
+    <ConfigModal
+      :visible="activeModal === 'shortcuts'"
+      title="键盘快捷键"
+      @close="closeModal"
+      @save="closeModal"
+    >
+      <div class="shortcuts-list">
+        <div class="shortcut-row">
+          <kbd>Space</kbd><kbd>Enter</kbd><span>翻转卡片</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>1</kbd><span>遗忘</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>2</kbd><span>模糊</span>
+        </div>
+        <div class="shortcut-row">
+          <kbd>←</kbd><kbd>→</kbd><span>滑动切卡</span>
+        </div>
+        <div class="shortcut-row">
+          <span class="shortcut-desc">单击卡片正面翻转 · 滑动切卡</span>
+        </div>
+      </div>
     </ConfigModal>
   </div>
 </template>
@@ -4839,6 +4665,7 @@ import {
   GitBranch,
   CalendarClock,
   Info,
+  Keyboard,
   ChevronRight,
   Plus,
   X,
@@ -5053,6 +4880,11 @@ function pathBasename(p: string): string {
 .menu-icon--about {
   background: rgba(138, 131, 119, 0.06);
   color: @color-text-muted;
+}
+
+.menu-icon--shortcuts {
+  background: rgba(107, 122, 101, 0.1);
+  color: @color-success;
 }
 
 .menu-text {
@@ -5481,7 +5313,1438 @@ function pathBasename(p: string): string {
     color: @color-danger;
   }
 }
+
+// ===== 快捷键列表 =====
+.shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: @space-sm;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+  padding: @space-sm 0;
+  font-size: @font-size-sm;
+  color: @color-text-secondary;
+
+  kbd {
+    display: inline-block;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-family: @font-family;
+    color: @color-text-primary;
+    background: @color-surface;
+    border: 1px solid @color-border;
+    border-radius: 4px;
+    min-width: 28px;
+    text-align: center;
+  }
+}
+
+.shortcut-desc {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding-top: @space-xs;
+}
 </style>
+</file>
+
+<file path="src/services/ai.ts">
+import type { AIJudgeResult, AIGenerateResult } from '@/types'
+
+interface AIConfig {
+  apiKey: string
+  baseUrl: string
+  model: string
+}
+
+/**
+ * AI 服务 —— 纯前端直调大模型 API
+ *
+ * Phase 3 实现，Phase 1/2 使用占位实现和硬编码数据。
+ */
+
+// ===== 通用 API 调用 =====
+
+async function callAI(
+  config: AIConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  retries = 2,
+  temperature = 0.3
+): Promise<string> {
+  let lastError: Error | null = null
+
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const baseUrl = config.baseUrl.replace(/\/+$/, '')
+      const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature,
+          max_tokens: 2000,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`AI API Error: ${response.status} ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      return data.choices?.[0]?.message?.content || ''
+    } catch (e) {
+      lastError = e as Error
+      if (i < retries) {
+        // 指数退避
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)))
+      }
+    }
+  }
+
+  throw lastError || new Error('AI API call failed after retries')
+}
+
+// ===== JSON 正则兜底 =====
+
+function extractJSON(text: string): any {
+  // 尝试直接解析
+  try {
+    return JSON.parse(text)
+  } catch {
+    // fallthrough
+  }
+
+  // 尝试从 markdown 代码块中提取
+  const codeBlock = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/)
+  if (codeBlock) {
+    try {
+      return JSON.parse(codeBlock[1].trim())
+    } catch {
+      // fallthrough
+    }
+  }
+
+  // 尝试找到第一个 { 和最后一个 }
+  const braces = text.match(/\{[\s\S]*\}/)
+  if (braces) {
+    try {
+      return JSON.parse(braces[0])
+    } catch {
+      // fallthrough
+    }
+  }
+
+  throw new Error('Failed to extract JSON from AI response')
+}
+
+// ===== 判分 =====
+
+const JUDGE_SYSTEM_PROMPT = `你是一个严格的复习评分助手。根据用户的答案与标准答案的匹配程度，给出 1-5 分的评分。
+
+评分标准：
+- 1 分：完全错误或未作答
+- 2 分：只有少部分相关
+- 3 分：基本正确但遗漏关键点
+- 4 分：大部分正确
+- 5 分：完全正确，覆盖所有关键点
+
+你必须只返回 JSON，格式如下：
+{"score": 3, "feedback": "答案抓住了核心概念但遗漏了 XX 细节", "matchedPoints": ["关键点1"]}`
+
+export async function judgeAnswer(
+  config: AIConfig,
+  question: string,
+  userAnswer: string,
+  referenceAnswer: string
+): Promise<AIJudgeResult> {
+  const userPrompt = `问题：${question}\n\n参考答案：${referenceAnswer}\n\n用户答案：${userAnswer}`
+
+  const raw = await callAI(config, JUDGE_SYSTEM_PROMPT, userPrompt)
+  const parsed = extractJSON(raw)
+
+  return {
+    score: Math.max(1, Math.min(5, Math.round(parsed.score || 3))) as 1 | 2 | 3 | 4 | 5,
+    feedback: parsed.feedback || '评分完成',
+    matchedPoints: Array.isArray(parsed.matchedPoints) ? parsed.matchedPoints : [],
+  }
+}
+
+// ===== 出题 =====
+
+const GENERATE_SYSTEM_PROMPT = `你是一个闪卡出题专家。根据笔记片段出1道简答题。
+
+## 核心原则：问题必须让人思考，不能让人背诵
+
+针对不同文本类型，出题策略如下：
+- 文本是"步骤/列表"→ 追问某一步为什么存在、跳过它会怎样
+- 文本是"定义/概念"→ 追问这个概念解决了什么问题、如果不这样会怎样
+- 文本是"原因/解释"→ 追问更深层的机制、或换个场景还成立吗
+- 文本是"对比表格"→ 追问某个差异的深层原因，不要直接问区别
+- 文本是"注意事项/警告"→ 追问违反的后果或实际案例
+
+## 反例（绝对不要这样出）
+❌ 文本讲"三次握手步骤"→ 问"三次握手的步骤是什么？"
+❌ 文本讲"为什么不是两次"→ 问"为什么需要三次握手？"
+❌ 文本讲"UDP特点"→ 问"UDP有哪些特点？"
+❌ 文本讲"TCP vs UDP对比表"→ 问"TCP和UDP的区别？"
+✅ 问了"为什么第三次握手可以携带数据但前两次不行？"（追问步骤中的特殊点）
+✅ 问了"半开连接攻击能通过两次握手完全防范吗？"（追问解释的边界）
+✅ 问了"如果视频通话改用TCP，用户体验会发生什么变化？"（追问概念的推论）
+
+## 技术要求
+1. 问题措辞本身不能包含答案关键词
+2. 答案≤150字，必须在原文中有依据
+3. 无独立知识点的纯过渡文本，question 返回 null
+
+## 铁律（违反会导致解析失败）
+- 你的完整回复必须是一个裸 JSON 对象，不能有任何前缀、后缀、解释、markdown 标记
+- 不要写"好的，这是问题："之类的引导语
+- 不要用 \`\`\`json 代码块包裹
+- 回复的第一个字符必须是 {，最后一个字符必须是 }
+
+只返回 JSON：
+{"q": "问题", "a": "答案"}
+{"q": null, "a": ""}`
+
+export async function generateQuestion(
+  config: AIConfig,
+  noteContent: string
+): Promise<AIGenerateResult> {
+  const raw = await callAI(config, GENERATE_SYSTEM_PROMPT, noteContent, 2, 0.2)
+  let parsed: any
+  try {
+    parsed = extractJSON(raw)
+  } catch (e) {
+    console.error('[AI] JSON 解析失败，原始返回值:', raw.slice(0, 500))
+    throw e
+  }
+
+  // question 为 null 表示 AI 判定此 chunk 无考点，调用方应静默丢弃
+  if (parsed.q === null || parsed.q === undefined) {
+    return {
+      question: null as any,
+      answer: '',
+      keySentences: [],
+      keywords: [],
+    }
+  }
+
+  // 本地提取关键词，不再消耗 AI Token
+  const rawAnswer = parsed.a || noteContent.slice(0, 200)
+  const { tokenize } = await import('./scorer')
+  const keywords = tokenize(rawAnswer)
+    .filter((k: string) => k.length >= 2)
+    .slice(0, 5)
+
+  return {
+    question: parsed.q || '请概括这段内容',
+    answer: rawAnswer,
+    keySentences: [],
+    keywords,
+  }
+}
+
+// ===== AI 笔记摘要 =====
+
+const SUMMARY_SYSTEM_PROMPT = `你是一个阅读助手。请用 2-4 个要点总结以下笔记的核心内容（总计 100-200 字）。
+
+规则：
+1. 只提取笔记中的核心观点，不添加笔记中没有的信息
+2. 语言简洁，不要客套话
+3. 以 bullet list 格式输出`
+
+/**
+ * 生成笔记的 AI 摘要
+ *
+ * 失败时返回 null，调用方自行降级处理。
+ */
+export async function generateSummary(
+  config: AIConfig,
+  noteContent: string
+): Promise<string | null> {
+  try {
+    const raw = await callAI(config, SUMMARY_SYSTEM_PROMPT, noteContent)
+    // 清理可能的多余空白和换行
+    const cleaned = raw.trim().replace(/\n{3,}/g, '\n\n')
+    return cleaned || null
+  } catch (e) {
+    console.warn('[AI] 生成摘要失败', e)
+    return null
+  }
+}
+</file>
+
+<file path="src/views/NotesView.vue">
+<template>
+  <div class="notes-view">
+    <header class="notes-header">
+      <h2>笔记</h2>
+      <div class="notes-header-right">
+        <span class="notes-count" v-if="notes.length">{{ notes.length }} 篇</span>
+        <button class="btn-import" @click="handleImport" :disabled="importing">
+          {{ importing ? '导入中...' : '+ 导入' }}
+        </button>
+      </div>
+    </header>
+
+    <!-- 错误信息 -->
+    <div v-if="errorMsg" class="import-error">
+      <span>{{ errorMsg }}</span>
+      <button class="btn-dismiss" @click="errorMsg = ''">✕</button>
+    </div>
+
+    <!-- 导入状态 -->
+    <div v-if="importing" class="import-status">
+      <div class="spinner" />
+      <span>正在扫描 Markdown 文件...</span>
+    </div>
+
+    <!-- 空状态 -->
+    <div v-else-if="notes.length === 0" class="notes-empty">
+      <div class="empty-icon">📂</div>
+      <p class="empty-title">暂无笔记</p>
+      <p class="empty-desc">点击上方按钮，选择本地笔记文件夹<br />支持 Obsidian、Notion 导出的 .md 文件</p>
+      <p class="empty-debug" v-if="debugInfo">{{ debugInfo }}</p>
+    </div>
+
+    <!-- 文件树 + 搜索 -->
+    <template v-else>
+      <!-- 快速搜索 -->
+      <div class="notes-search">
+        <Search :size="15" :stroke-width="1.5" class="search-icon" />
+        <input
+          v-model="searchQuery"
+          type="text"
+          class="search-input"
+          placeholder="搜索笔记文件名或内容..."
+        />
+        <button
+          v-if="searchQuery"
+          class="search-clear"
+          @click="searchQuery = ''"
+        >
+          <X :size="14" :stroke-width="1.5" />
+        </button>
+      </div>
+
+      <!-- 有搜索关键词 → 平铺搜索结果（含内容片段） -->
+      <template v-if="searchQuery.trim()">
+        <div class="search-hint">
+          找到 {{ searchResults.length }} 篇匹配笔记
+        </div>
+        <div class="search-results" v-if="searchResults.length > 0">
+          <router-link
+            v-for="result in searchResults"
+            :key="result.note.id"
+            :to="`/notes/${result.note.id}`"
+            class="search-result-item"
+          >
+            <div class="result-header">
+              <FileText :size="14" :stroke-width="1.5" class="result-icon" />
+              <span class="result-name">{{ result.note.fileName }}</span>
+              <span class="result-path">{{ folderPath(result.note.path) }}</span>
+            </div>
+            <p v-if="result.snippet" class="result-snippet">{{ result.snippet }}</p>
+          </router-link>
+        </div>
+        <div v-else class="search-empty">
+          <p>未找到匹配的笔记</p>
+        </div>
+      </template>
+
+      <!-- 无搜索 → 文件树 -->
+      <template v-else>
+        <div class="notes-tree-wrapper">
+          <FileTree
+            :notes="notes"
+            :active-id="activeId"
+            @select="activeId = $event"
+            @contextmenu="onFolderContextMenu"
+          />
+        </div>
+      </template>
+    </template>
+
+    <!-- 右键/长按菜单 -->
+    <ContextMenu ref="contextMenuRef" />
+
+    <!-- 学习规划器弹窗 -->
+    <div v-if="showPlanner" class="planner-overlay" @click.self="showPlanner = false">
+      <div class="planner-card">
+        <div class="planner-icon">✨</div>
+        <h3 class="serif">导入完成</h3>
+        <p class="planner-subtitle">共提取 <strong>{{ newChunksCount }}</strong> 个核心考点</p>
+
+        <div class="planner-divider"></div>
+
+        <div class="plan-form">
+          <label>预计完成期限</label>
+          <div class="input-row">
+            <button class="btn-stepper" @click="targetDays = Math.max(1, targetDays - 1)">−</button>
+            <input
+              v-model.number="targetDays"
+              type="number"
+              min="1"
+              max="365"
+              class="days-input"
+            />
+            <button class="btn-stepper" @click="targetDays = Math.min(365, targetDays + 1)">+</button>
+            <span class="days-unit">天</span>
+          </div>
+        </div>
+
+        <div class="plan-result">
+          <span class="result-label">建议每日新学</span>
+          <span class="result-value">{{ recommendedDaily }} <small>个</small></span>
+        </div>
+
+        <button class="btn-confirm" @click="confirmPlan">确认规划，开始复习</button>
+        <button class="btn-skip" @click="showPlanner = false">跳过，使用默认设置</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { loadAllNotes, loadNotesTree, removeNotes, clearCardsAndReviews } from '@/services/storage'
+import { importFolder } from '@/services/local-fs'
+import { chunkNote } from '@/services/chunker'
+import { useSettingsStore } from '@/stores/settings'
+import FileTree from '@/components/notes/FileTree.vue'
+import ContextMenu from '@/components/notes/ContextMenu.vue'
+import { collectNoteIds } from '@/utils/tree'
+import { Search, X, FileText } from 'lucide-vue-next'
+import type { NoteSource } from '@/types'
+import type { TreeNode } from '@/utils/tree'
+
+const notes = ref<NoteSource[]>([])
+const importing = ref(false)
+const activeId = ref<string>()
+const errorMsg = ref('')
+const debugInfo = ref('')
+const searchQuery = ref('')
+const contextMenuRef = ref<InstanceType<typeof ContextMenu>>()
+
+const settingsStore = useSettingsStore()
+
+// ===== 学习规划器状态 =====
+const showPlanner = ref(false)
+const newChunksCount = ref(0)
+const targetDays = ref(15)
+
+/** 实时计算每日建议新学量（向上取整） */
+const recommendedDaily = computed(() => {
+  if (targetDays.value <= 0) return newChunksCount.value
+  return Math.ceil(newChunksCount.value / targetDays.value)
+})
+
+/** 搜索结果：按文件名/路径/正文内容匹配，附带上下文片段 */
+interface SearchResult {
+  note: NoteSource
+  snippet: string
+}
+
+const searchResults = computed<SearchResult[]>(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return []
+
+  return notes.value
+    .map((n) => {
+      const inName = n.fileName.toLowerCase().includes(q)
+      const inPath = n.path.toLowerCase().includes(q)
+      const contentIdx = n.content.toLowerCase().indexOf(q)
+
+      if (!inName && !inPath && contentIdx === -1) return null
+
+      // 提取包含关键词的内容片段（前后各 30 字）
+      let snippet = ''
+      if (contentIdx >= 0) {
+        const start = Math.max(0, contentIdx - 30)
+        const end = Math.min(n.content.length, contentIdx + q.length + 30)
+        snippet = (start > 0 ? '...' : '') + n.content.slice(start, end) + (end < n.content.length ? '...' : '')
+      } else if (inName || inPath) {
+        snippet = n.content.slice(0, 80) + (n.content.length > 80 ? '...' : '')
+      }
+
+      return { note: n, snippet }
+    })
+    .filter((r): r is SearchResult => r !== null)
+})
+
+/** 提取文件夹路径（去掉文件名） */
+function folderPath(fullPath: string): string {
+  const normalized = fullPath.replace(/\\/g, '/')
+  const lastSlash = normalized.lastIndexOf('/')
+  return lastSlash > 0 ? normalized.slice(0, lastSlash + 1) : ''
+}
+
+onMounted(async () => {
+  await reloadNotes()
+})
+
+// 是否已加载完整内容（用于搜索）
+const hasFullContent = ref(false)
+
+async function reloadNotes() {
+  try {
+    // 轻量加载：仅加载文件树所需字段，不加载 content/rawBody
+    const tree = await loadNotesTree()
+    notes.value = tree as NoteSource[]
+    hasFullContent.value = false
+    debugInfo.value =
+      tree.length > 0 ? '' : `已加载 0 条笔记 (${new Date().toLocaleTimeString()})`
+  } catch (e: any) {
+    errorMsg.value = `加载失败: ${e.message || e}`
+  }
+}
+
+/** 搜索时按需加载完整笔记内容 */
+async function ensureFullContent() {
+  if (hasFullContent.value) return
+  try {
+    const full = await loadAllNotes()
+    notes.value = full
+    hasFullContent.value = true
+  } catch {
+    // 静默失败，降级使用轻量数据（搜索内容匹配可能不完整）
+  }
+}
+
+// 监听搜索：用户开始输入时加载完整内容
+watch(searchQuery, (q) => {
+  if (q.trim()) {
+    ensureFullContent()
+  }
+})
+
+async function handleImport() {
+  importing.value = true
+  errorMsg.value = ''
+  debugInfo.value = ''
+  try {
+    const imported = await importFolder()
+    if (imported.length > 0) {
+      // 导入新笔记 → 清除旧卡片，防止新旧混在一起
+      await clearCardsAndReviews()
+      console.log('[SyncDeck] 导入新笔记，已清除所有旧卡片')
+
+      notes.value = imported
+
+      // 本地运行分块器，统计实际知识点数量
+      let totalChunks = 0
+      for (const note of imported) {
+        const rawBody = note.rawBody || ''
+        if (rawBody) {
+          totalChunks += chunkNote(rawBody).length
+        }
+      }
+      // 兜底：如果分块结果为 0（rawBody 为空），按笔记数估算
+      if (totalChunks === 0) {
+        totalChunks = imported.length
+      }
+
+      newChunksCount.value = totalChunks
+      showPlanner.value = true
+    } else {
+      debugInfo.value = '未找到 .md 文件，请确认所选文件夹包含 Markdown 文件'
+    }
+  } catch (e: any) {
+    errorMsg.value = `导入失败: ${e.message || e}`
+    console.error('Import error:', e)
+  } finally {
+    importing.value = false
+  }
+}
+
+/** 确认规划：写入设置，关闭弹窗 */
+function confirmPlan() {
+  settingsStore.updateSettings({
+    dailyNewCards: recommendedDaily.value,
+    cardsPerGroup: recommendedDaily.value,
+  })
+  showPlanner.value = false
+}
+
+// ===== 右键菜单 / 长按 =====
+function onFolderContextMenu(node: TreeNode, event: { x: number; y: number }) {
+  if (node.isDirectory) {
+    const childCount = collectNoteIds(node).length
+    contextMenuRef.value?.open(event, [
+      {
+        label: `删除文件夹（${childCount} 篇笔记）`,
+        icon: '🗑',
+        danger: true,
+        action: () => confirmDelete(node),
+      },
+    ])
+  } else if (node.note) {
+    contextMenuRef.value?.open(event, [
+      {
+        label: '删除笔记',
+        icon: '🗑',
+        danger: true,
+        action: () => confirmDeleteFile(node),
+      },
+    ])
+  }
+}
+
+/** 删除文件夹及其下所有笔记 */
+async function confirmDelete(node: TreeNode) {
+  const ids = collectNoteIds(node)
+  if (ids.length === 0) return
+
+  const confirmed = window.confirm(
+    `确认删除文件夹 "${node.name}"？\n\n将同时删除其中的 ${ids.length} 篇笔记，此操作不可撤销。`
+  )
+  if (!confirmed) return
+
+  await doDelete(ids)
+}
+
+/** 删除单篇笔记 */
+async function confirmDeleteFile(node: TreeNode) {
+  const id = node.note?.id
+  if (!id) return
+
+  const confirmed = window.confirm(
+    `确认删除笔记 "${node.name}"？\n\n此操作不可撤销。`
+  )
+  if (!confirmed) return
+
+  await doDelete([id])
+}
+
+async function doDelete(ids: string[]) {
+  try {
+    await removeNotes(ids)
+    await reloadNotes()
+  } catch (e: any) {
+    errorMsg.value = `删除失败: ${e.message || e}`
+  }
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.notes-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+// ===== 头部 =====
+.notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-lg @space-lg @space-md;
+  flex-shrink: 0;
+
+  h2 {
+    font-size: @font-size-xl;
+    font-weight: 700;
+  }
+}
+
+.notes-header-right {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+}
+
+.notes-count {
+  font-size: @font-size-sm;
+  color: @color-text-muted;
+}
+
+.btn-import {
+  padding: @space-xs @space-md;
+  background: @color-accent;
+  color: @color-bg-card;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  transition: background @transition-fast;
+
+  &:hover:not(:disabled) {
+    background: @color-accent-hover;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+// ===== 错误 / 状态 =====
+.import-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 @space-lg;
+  padding: @space-sm @space-md;
+  background: rgba(225, 112, 85, 0.15);
+  border: 1px solid @color-danger;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  color: @color-danger;
+}
+
+.btn-dismiss {
+  color: @color-danger;
+  font-size: 14px;
+  padding: 2px 6px;
+}
+
+.import-status {
+  display: flex;
+  align-items: center;
+  gap: @space-sm;
+  padding: @space-md @space-lg;
+  color: @color-text-secondary;
+  font-size: @font-size-sm;
+
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid @color-border;
+    border-top-color: @color-accent;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// ===== 搜索框 =====
+.notes-search {
+  display: flex;
+  align-items: center;
+  margin: 0 @space-lg @space-sm;
+  padding: @space-xs @space-md;
+  background: @color-surface;
+  border: 1px solid transparent;
+  border-radius: @radius-sm;
+  transition: border-color @transition-fast;
+  flex-shrink: 0;
+
+  &:focus-within {
+    border-color: @color-accent;
+    background: @color-bg-card;
+  }
+}
+
+.search-icon {
+  color: @color-text-muted;
+  flex-shrink: 0;
+  margin-right: @space-sm;
+}
+
+.search-input {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  color: @color-text-primary;
+  font-size: @font-size-sm;
+  font-family: inherit;
+
+  &::placeholder {
+    color: @color-text-muted;
+  }
+}
+
+.search-clear {
+  display: flex;
+  align-items: center;
+  color: @color-text-muted;
+  padding: 2px;
+  border-radius: @radius-full;
+  flex-shrink: 0;
+
+  &:hover {
+    color: @color-text-primary;
+    background: rgba(58, 53, 47, 0.06);
+  }
+}
+
+.search-hint {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding: 0 @space-lg @space-sm;
+  flex-shrink: 0;
+}
+
+// ===== 搜索结果列表 =====
+.search-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 @space-lg;
+  -webkit-overflow-scrolling: touch;
+}
+
+.search-result-item {
+  display: block;
+  padding: @space-md;
+  margin-bottom: @space-xs;
+  background: @color-bg-card;
+  border: 1px solid @color-border;
+  border-radius: @radius-sm;
+  text-decoration: none;
+  transition: all @transition-fast;
+
+  &:hover {
+    border-color: @color-accent;
+    box-shadow: @shadow-card;
+  }
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  gap: @space-xs;
+  margin-bottom: @space-xs;
+}
+
+.result-icon {
+  color: @color-text-muted;
+  flex-shrink: 0;
+}
+
+.result-name {
+  font-size: @font-size-sm;
+  font-weight: 600;
+  color: @color-text-primary;
+  flex-shrink: 0;
+}
+
+.result-path {
+  font-size: 11px;
+  color: @color-text-muted;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.result-snippet {
+  font-size: @font-size-xs;
+  color: @color-text-secondary;
+  line-height: 1.6;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.search-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: @color-text-muted;
+  font-size: @font-size-sm;
+}
+
+// ===== 空状态 =====
+.notes-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: @color-text-muted;
+
+  .empty-icon {
+    font-size: 48px;
+    margin-bottom: @space-md;
+  }
+
+  .empty-title {
+    font-size: @font-size-lg;
+    color: @color-text-secondary;
+    margin-bottom: @space-sm;
+  }
+
+  .empty-desc {
+    font-size: @font-size-sm;
+    line-height: 1.6;
+  }
+
+  .empty-debug {
+    margin-top: @space-lg;
+    font-size: @font-size-xs;
+    color: @color-text-muted;
+  }
+}
+
+// ===== 文件树容器 =====
+.notes-tree-wrapper {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 @space-xs @space-md;
+  -webkit-overflow-scrolling: touch;
+}
+
+// ===== 学习规划器弹窗 =====
+.planner-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(247, 245, 240, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  animation: plannerFadeIn 0.3s ease;
+}
+
+@keyframes plannerFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.planner-card {
+  width: 320px;
+  background: #FEFDFC;
+  border: 1px solid @color-border;
+  border-radius: @radius-md;
+  box-shadow: 0 12px 48px rgba(58, 53, 47, 0.1);
+  padding: @space-xl @space-lg;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  .planner-icon {
+    font-size: 36px;
+    margin-bottom: @space-sm;
+  }
+
+  h3 {
+    font-size: @font-size-lg;
+    color: @color-text-primary;
+    margin-bottom: @space-xs;
+  }
+
+  .planner-subtitle {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+
+    strong {
+      color: @color-text-primary;
+      font-size: 18px;
+      font-weight: 700;
+    }
+  }
+}
+
+.planner-divider {
+  width: 40px;
+  height: 1px;
+  background: @color-border-hover;
+  margin: @space-lg 0;
+}
+
+.plan-form {
+  width: 100%;
+  text-align: left;
+  margin-bottom: @space-md;
+
+  label {
+    display: block;
+    font-size: @font-size-xs;
+    color: @color-text-muted;
+    margin-bottom: @space-sm;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .input-row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    background: @color-bg;
+    border: 1px solid @color-border;
+    border-radius: @radius-sm;
+    overflow: hidden;
+  }
+
+  .btn-stepper {
+    width: 40px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    color: @color-text-secondary;
+    background: transparent;
+    transition: background @transition-fast;
+
+    &:hover {
+      background: @color-surface;
+    }
+
+    &:active {
+      background: @color-border;
+    }
+  }
+
+  .days-input {
+    flex: 1;
+    height: 44px;
+    font-size: 22px;
+    color: @color-text-primary;
+    font-weight: 700;
+    text-align: center;
+    background: transparent;
+    border: none;
+    border-left: 1px solid @color-border;
+    border-right: 1px solid @color-border;
+    outline: none;
+    font-family: 'Inter', sans-serif;
+
+    // 隐藏数字输入框的 spinner
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    -moz-appearance: textfield;
+  }
+
+  .days-unit {
+    padding: 0 @space-md;
+    color: @color-text-muted;
+    font-size: @font-size-sm;
+    flex-shrink: 0;
+  }
+}
+
+.plan-result {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: @space-md 0 @space-xl;
+
+  .result-label {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+  }
+
+  .result-value {
+    font-size: 28px;
+    color: @color-accent;
+    font-weight: 700;
+    font-family: 'Inter', sans-serif;
+
+    small {
+      font-size: @font-size-xs;
+      font-weight: 400;
+      color: @color-text-muted;
+    }
+  }
+}
+
+.btn-confirm {
+  width: 100%;
+  padding: 12px;
+  background: @color-text-primary;
+  color: #FEFDFC;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  transition: transform @transition-fast;
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.btn-skip {
+  margin-top: @space-sm;
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  padding: @space-sm;
+  transition: color @transition-fast;
+
+  &:hover {
+    color: @color-text-secondary;
+  }
+}
+</style>
+</file>
+
+<file path="src/views/ReviewView.vue">
+<template>
+  <div class="review-view">
+    <!-- 加载中 -->
+    <div v-if="loading" class="gen-status">
+      <div class="spinner" />
+      <p>加载卡片...</p>
+    </div>
+
+    <!-- 无笔记：引导导入 -->
+    <div v-else-if="!notesExist" class="gen-prompt">
+      <div class="gen-icon">📇</div>
+      <p class="gen-title">暂无复习素材</p>
+      <p class="gen-desc">导入 Markdown 笔记后，AI 将按需为您生成复习卡片</p>
+      <router-link to="/settings" class="btn-generate" style="display: inline-block; text-decoration: none;">
+        ⚙ 去导入笔记
+      </router-link>
+    </div>
+
+    <!-- 卡片栈（JIT：卡片在展示时按需 AI 生成） -->
+    <CardStack v-else />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useCardStore } from '@/stores/card'
+import { useSettingsStore } from '@/stores/settings'
+import { loadAllNotes, loadAllCards } from '@/services/storage'
+import type { Card, NoteSource } from '@/types'
+import CardStack from '@/components/card/CardStack.vue'
+
+const cardStore = useCardStore()
+const settingsStore = useSettingsStore()
+
+const loading = ref(true)
+const notesExist = ref(false)
+
+onMounted(async () => {
+  try {
+    // 0. Pinia store 跨路由保留：已有卡片则复用，不重载（clearCardsAndReviews 会 reset）
+    if (cardStore.remaining > 0) {
+      console.log(`[ReviewView] 复用已有 ${cardStore.remaining} 张卡片，保持当前位置`)
+      notesExist.value = true
+      loading.value = false
+      cardStore.startBackgroundPrewarm(10)
+      return
+    }
+
+    // 1. 加载已有卡片
+    let savedCards: Card[] = []
+    try {
+      savedCards = await loadAllCards()
+    } catch (e) {
+      console.warn('[ReviewView] 加载卡片失败', e)
+      savedCards = []
+    }
+    const hasGeneratedCards = savedCards.some((c) => c.aiGenerated)
+
+    console.log(
+      `[ReviewView] 加载到 ${savedCards.length} 张卡片，` +
+      `aiGenerated=${savedCards.filter(c => c.aiGenerated).length}，` +
+      `pending=${savedCards.filter(c => !c.aiGenerated).length}`
+    )
+
+    if (hasGeneratedCards) {
+      // 已有 AI 生成的卡片，直接进入复习
+      cardStore.loadCards(savedCards)
+      notesExist.value = true // 有卡片就不用显示"无复习素材"
+      loading.value = false
+      // 后台检查是否有新笔记需要创建 pending 卡片，然后启动预热
+      checkNewNotes().then(() => {
+        cardStore.startBackgroundPrewarm(10)
+      })
+      return
+    }
+
+    // 2. 无 AI 卡片 → 加载笔记，按需创建 pending 卡片
+    let notes: NoteSource[] = []
+    try {
+      notes = await loadAllNotes()
+    } catch (e) {
+      console.warn('[ReviewView] 加载笔记失败', e)
+      notes = []
+    }
+    notesExist.value = notes.length > 0
+
+    if (notes.length > 0) {
+      const dailyLimit = settingsStore.settings.dailyNewCards || 20
+      await cardStore.ensureCardsForNotes(
+        notes.map(n => ({ id: n.id, fileName: n.fileName, path: n.path })),
+        dailyLimit
+      )
+
+      // 立即触发首张卡片的 AI 处理
+      if (cardStore.currentCard && !cardStore.currentCard.aiGenerated) {
+        cardStore.processPendingCard(cardStore.currentCard)
+      }
+    } else {
+      cardStore.loadCards([])
+    }
+
+    loading.value = false
+
+    // 启动后台预热队列：不阻塞 UI，静默处理前 10 张待出题卡片
+    cardStore.startBackgroundPrewarm(10)
+  } catch (e) {
+    console.warn('[ReviewView] 加载失败', e)
+    loading.value = false
+    // 只要 store 中有卡片就展示卡片栈，不掩盖为空状态
+    notesExist.value = cardStore.cards.length > 0
+  }
+})
+
+/** 静默检查是否有新笔记需要建卡（已有复习中的卡片时调用） */
+async function checkNewNotes() {
+  try {
+    const notes = await loadAllNotes()
+    if (notes.length === 0) return
+    const dailyLimit = settingsStore.settings.dailyNewCards || 20
+    await cardStore.ensureCardsForNotes(
+      notes.map(n => ({ id: n.id, fileName: n.fileName, path: n.path })),
+      dailyLimit
+    )
+  } catch {
+    // 静默失败
+  }
+}
+</script>
+
+<style lang="less" scoped>
+@import '@/styles/variables.less';
+
+.review-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+// ===== 生成提示页（无笔记） =====
+.gen-prompt {
+  text-align: center;
+  color: @color-text-muted;
+  max-width: 280px;
+}
+
+.gen-icon {
+  font-size: 56px;
+  margin-bottom: @space-lg;
+}
+
+.gen-title {
+  font-size: @font-size-lg;
+  color: @color-text-secondary;
+  margin-bottom: @space-sm;
+  font-weight: 600;
+}
+
+.gen-desc {
+  font-size: @font-size-sm;
+  line-height: 1.6;
+  margin-bottom: @space-xl;
+}
+
+.btn-generate {
+  padding: @space-sm @space-xl;
+  border-radius: @radius-sm;
+  font-size: @font-size-base;
+  font-weight: 600;
+  background: @color-accent;
+  color: @color-bg-card;
+  transition: all @transition-fast;
+
+  &:hover { background: @color-accent-hover; transform: scale(1.03); }
+}
+
+// ===== 加载状态 =====
+.gen-status {
+  text-align: center;
+  color: @color-text-secondary;
+
+  p {
+    margin: @space-md 0 @space-xs;
+    font-size: @font-size-sm;
+  }
+
+  .spinner {
+    width: 32px; height: 32px;
+    border: 3px solid @color-border;
+    border-top-color: @color-accent;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    margin: 0 auto;
+  }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</file>
+
+<file path="src/types/index.ts">
+/** 笔记源文件 */
+export interface NoteSource {
+  id: string
+  path: string
+  fileName: string
+  /** 纯文本内容（卡片复习用，已去除 Markdown 语法） */
+  content: string
+  /** 原始 Markdown 正文（笔记详情渲染用，保留 Wikilinks/Callout 等语法） */
+  rawBody?: string
+  frontmatter: Record<string, any>
+  /** 仓库名，用于区分不同 Git 仓库 */
+  repoName?: string
+  /** 文件最后修改时间 */
+  lastModified?: number
+  /** AI 生成的内容摘要（笔记详情页展示） */
+  aiSummary?: string
+}
+
+/** 一张复习卡片 */
+export interface Card {
+  id: string
+  /** 来源笔记 ID */
+  noteId: string
+  /** 卡片正面：问题 */
+  question: string
+  /** 卡片背面：答案提示 / 原文片段 */
+  answer: string
+  /** 原文在笔记中的高亮片段 */
+  highlightSnippet?: string
+  /** 答案关键词（本地匹配用） */
+  keywords: string[]
+  /** 来源笔记文件名（卡片上展示用，可点击跳转） */
+  noteFileName?: string
+  /** 来源笔记路径（面包屑展示用，如 "notes/chapter1/topic.md"） */
+  notePath?: string
+  /** 分块文本（传给 AI 出题的片段，而非整篇笔记） */
+  chunk?: string
+  /** 分块序号（0-based，同一笔记的第几块） */
+  chunkIndex?: number
+  /** 该笔记的总分块数 */
+  totalChunks?: number
+  /** 分块标题路径（如 "第一章 > 1.1 什么是 X"，卡片正面展示） */
+  chunkHeading?: string
+  /** 来源笔记的 AI 摘要（卡片背面展示，辅助理解上下文） */
+  noteSummary?: string
+  /** AI 生成的题目（可选，没有时 fallback 到手写字段） */
+  aiGenerated?: boolean
+  /** FSRS 状态 */
+  fsrsState: FSRSState
+  /** 用户第一次见到的时间 */
+  createdAt: number
+}
+
+/** FSRS 卡片状态 */
+export interface FSRSState {
+  /** 稳定性 */
+  stability: number
+  /** 难度 */
+  difficulty: number
+  /** 下次复习时间戳 */
+  due: number
+  /** 已复习次数 */
+  reps: number
+  /** 状态：新卡片 / 学习中 / 已掌握 */
+  state: 'new' | 'learning' | 'review' | 'relearning'
+  /** 上次复习时间 */
+  lastReview?: number
+}
+
+/** 复习评分 1-5 */
+export type ReviewRating = 1 | 2 | 3 | 4 | 5
+
+/** AI 判分返回 */
+export interface AIJudgeResult {
+  score: ReviewRating
+  feedback: string
+  /** 匹配到的关键点 */
+  matchedPoints: string[]
+}
+
+/** AI 出题返回 */
+export interface AIGenerateResult {
+  question: string | null
+  answer: string
+  /** 原文中的关键句子（用于高亮） */
+  keySentences: string[]
+  /** 答案核心关键词（用于本地匹配评分） */
+  keywords: string[]
+}
+
+/** 用户设置 */
+export interface UserSettings {
+  /** 笔记来源：本地文件夹 / GitHub 仓库 */
+  noteSource: 'local' | 'github'
+  /** 本地笔记文件夹路径 */
+  localNotePath: string
+  /** 启动时自动拉取 GitHub 仓库 */
+  pullOnStartup: boolean
+  /** GitHub Personal Access Token */
+  githubToken: string
+  /** 目标仓库列表 */
+  repos: GitRepoConfig[]
+  /** AI API Key */
+  aiApiKey: string
+  /** AI API Base URL */
+  aiBaseUrl: string
+  /** AI 模型名 */
+  aiModel: string
+  /** FSRS 每日目标新卡数 */
+  dailyNewCards: number
+  /** 每组复习卡片数（存档点机制，默认 10） */
+  cardsPerGroup: number
+  /** 目标掌握日期（考前冲刺模式，可选） */
+  targetDate?: string
+  /** 上次成功导入的本地路径（应用内部追踪，非用户可见） */
+  lastImportedPath: string
+}
+
+/** Git 仓库配置 */
+export interface GitRepoConfig {
+  /** 仓库地址 */
+  url: string
+  /** 分支 */
+  branch: string
+  /** 笔记目录（仓库内路径） */
+  notePath: string
+  /** 过滤标签，如 #review */
+  tagFilter: string
+}
+
+/** 滑动方向 */
+export type SwipeDirection = 'left' | 'right'
+
+/** 卡片复习结果 */
+export interface ReviewResult {
+  cardId: string
+  rating: ReviewRating
+  direction: SwipeDirection
+  /** AI 评分的详细反馈 */
+  judgeResult?: AIJudgeResult
+  timestamp: number
+}
 </file>
 
 <file path="src/components/card/CardStack.vue">
@@ -5491,7 +6754,9 @@ function pathBasename(p: string): string {
     <div v-if="cards.length === 0" class="card-stack__empty">
       <div class="empty-icon">📇</div>
       <p class="empty-title">暂无复习卡片</p>
-      <p class="empty-desc">导入 Markdown 笔记仓库或文件夹<br />SyncDeck 将自动生成复习卡片</p>
+      <p class="empty-desc">
+        导入 Markdown 笔记仓库或文件夹<br />SyncDeck 将自动生成复习卡片
+      </p>
     </div>
 
     <!-- 卡片栈 -->
@@ -5515,150 +6780,164 @@ function pathBasename(p: string): string {
       </TransitionGroup>
     </div>
 
-    <!-- 进度 + 统计 -->
+    <!-- 进度 -->
     <div v-if="cards.length > 0" class="card-stack__progress">
       <div class="progress-bar">
-        <div class="progress-fill" :style="{ width: progressPercent + '%' }" />
+        <div
+          class="progress-fill"
+          :style="{ width: groupProgressPercent + '%' }"
+        />
       </div>
       <span class="progress-text">{{ progressText }}</span>
-      <div class="stats-row">
-        <span v-if="streak > 0" class="stat-item" title="连续复习天数">
-          🔥 {{ streak }} 天
-        </span>
-        <span v-if="totalReviewed > 0" class="stat-item" title="掌握率">
-          📊 {{ retentionRate }}%
-        </span>
-      </div>
     </div>
 
-    <!-- 快捷键提示 -->
-    <div v-if="cards.length > 0" class="card-stack__shortcuts">
-      <span class="shortcut-key"><kbd>Space</kbd> 翻转</span>
-      <span class="shortcut-key"><kbd>1</kbd> 遗忘</span>
-      <span class="shortcut-key"><kbd>2</kbd> 模糊</span>
-      <span class="shortcut-key"><kbd>3</kbd> 掌握</span>
-      <span class="shortcut-key"><kbd>← →</kbd> 滑动</span>
+    <!-- 组间休息弹窗 -->
+    <div v-if="showGroupBreak" class="break-overlay">
+      <div class="break-card">
+        <div class="break-icon">☕</div>
+        <h3 class="serif">本组完成</h3>
+        <p class="break-sub">
+          已连续复习 <strong>{{ cardStore.groupReviewed }}</strong> 张卡片
+        </p>
+        <div class="break-divider"></div>
+        <p class="break-hint">休息一下，准备好了再继续</p>
+        <button class="btn-continue" @click="cardStore.continueNextGroup()">
+          继续下一组
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, watch, ref, provide, onMounted, onUnmounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { useCardStore } from '@/stores/card'
-import CardItem from './CardItem.vue'
-import type { SwipeDirection, ReviewRating } from '@/types'
+import { computed, watch, ref, provide, onMounted, onUnmounted } from "vue";
+import { storeToRefs } from "pinia";
+import { useCardStore } from "@/stores/card";
+import { useSettingsStore } from "@/stores/settings";
+import CardItem from "./CardItem.vue";
+import type { SwipeDirection, ReviewRating } from "@/types";
 
-const cardStore = useCardStore()
-const { visibleCards, cards, currentCard, remaining, reviewedToday, streak, totalReviewed, retentionRate } =
-  storeToRefs(cardStore)
+const cardStore = useCardStore();
+const settingsStore = useSettingsStore();
+const {
+  visibleCards,
+  cards,
+  currentCard,
+  reviewedToday,
+  groupReviewed,
+  showGroupBreak,
+} = storeToRefs(cardStore);
 
 // ===== 键盘快捷键：provide/inject 桥接 CardItem.flip() =====
-const flipCurrent = ref<(() => void) | null>(null)
-provide('registerFlip', (fn: () => void) => {
-  flipCurrent.value = fn
-})
+const flipCurrent = ref<(() => void) | null>(null);
+provide("registerFlip", (fn: () => void) => {
+  flipCurrent.value = fn;
+});
 
 function handleKeydown(e: KeyboardEvent) {
-  if (!currentCard.value) return
+  if (!currentCard.value) return;
   // 避免在输入框中误触
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  )
+    return;
 
   switch (e.key) {
-    case ' ':
-    case 'Enter':
-      e.preventDefault()
-      flipCurrent.value?.()
-      break
-    case '1':
-      e.preventDefault()
-      handleSwipe('left', 1 as ReviewRating)
-      break
-    case '2':
-      e.preventDefault()
-      handleSwipe('left', 3 as ReviewRating)
-      break
-    case '3':
-      e.preventDefault()
-      handleSwipe('right', 5 as ReviewRating)
-      break
-    case 'ArrowLeft':
-      e.preventDefault()
-      handleSwipe('left', 1 as ReviewRating)
-      break
-    case 'ArrowRight':
-      e.preventDefault()
-      handleSwipe('right', 5 as ReviewRating)
-      break
+    case " ":
+    case "Enter":
+      e.preventDefault();
+      flipCurrent.value?.();
+      break;
+    case "1":
+      e.preventDefault();
+      handleSwipe("left", 1 as ReviewRating);
+      break;
+    case "2":
+      e.preventDefault();
+      handleSwipe("left", 3 as ReviewRating);
+      break;
+    case "3":
+      e.preventDefault();
+      handleSwipe("right", 5 as ReviewRating);
+      break;
+    case "ArrowLeft":
+      e.preventDefault();
+      handleSwipe("left", 1 as ReviewRating);
+      break;
+    case "ArrowRight":
+      e.preventDefault();
+      handleSwipe("right", 5 as ReviewRating);
+      break;
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
+onMounted(() => window.addEventListener("keydown", handleKeydown));
+onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 
-// ===== JIT 按需出题 + 后台预热 =====
-// 当切换到新卡片时：处理当前卡片 + 预热后两张
+// ===== JIT 按需出题（仅处理当前卡片，预热由 ReviewView 后台队列负责） =====
 watch(currentCard, (card) => {
-  if (!card) return
+  if (!card) return;
 
-  // 当前卡片未处理 → 立即处理
+  // 当前卡片未处理 → 立即处理（骨架屏 + 实时调用）
   if (!card.aiGenerated && !cardStore.loadingCardIds.has(card.id)) {
-    cardStore.processPendingCard(card)
-      .then(() => {
-        // 当前卡片处理完成后，预热接下来的 2 张
-        cardStore.prewarmCards(1, 2)
-      })
-      .catch(() => {
-        // 即使失败也尝试预热
-        cardStore.prewarmCards(1, 2)
-      })
-  } else if (card.aiGenerated) {
-    // 当前卡片已就绪，预热后续卡片
-    cardStore.prewarmCards(1, 2)
+    cardStore.processPendingCard(card);
   }
-})
+});
 
-const progressPercent = computed(() => {
-  const total = reviewedToday.value + remaining.value
-  if (total === 0) return 0
-  return Math.round((reviewedToday.value / total) * 100)
-})
+const groupSize = computed(() => settingsStore.settings.cardsPerGroup || 10);
+
+const groupProgressPercent = computed(() => {
+  if (groupSize.value === 0) return 0;
+  return Math.min(
+    100,
+    Math.round((groupReviewed.value / groupSize.value) * 100),
+  );
+});
 
 const progressText = computed(() => {
-  return `今日 ${reviewedToday.value} / 剩余 ${remaining.value}`
-})
+  const g = groupReviewed.value;
+  const s = groupSize.value;
+  return `组 ${g}/${s} · 今日 ${reviewedToday.value}`;
+});
 
 /** 可见卡片背后显示几张"虚卡片"来体现堆叠厚度（最多 5 张，懒渲染） */
 const deckBaseCount = computed(() =>
-  Math.min(Math.max(cards.value.length - visibleCards.value.length, 0), 5)
-)
+  Math.min(Math.max(cards.value.length - visibleCards.value.length, 0), 5),
+);
 
 function deckPlateStyle(n: number) {
-  const depth = visibleCards.value.length + n - 1
-  const offset = depth * 16
-  const scale = 1 - depth * 0.06
-  const tilt = (depth + 1) % 2 === 0 ? depth * 2 : depth * -2
-  const brightness = 1 - depth * 0.15
+  const depth = visibleCards.value.length + n - 1;
+
+  // 与 CardItem 保持完全一致的视觉参数
+  const yOffset = depth * 14;
+  const scale = 1 - depth * 0.045;
+  const rotations = [0, 1.2, -0.8, 0.5, -1];
+  const tilt = rotations[depth % rotations.length];
+  const alpha = 1 - depth * 0.15;
+
   return {
-    transform: `translateY(${-offset}px) scale(${scale}) rotate(${tilt}deg)`,
-    filter: `brightness(${Math.max(0.1, brightness)})`,
-    zIndex: 10 - visibleCards.value.length - n,
-  }
+    transform: `translateY(${yOffset}px) scale(${scale}) rotate(${tilt}deg)`,
+    opacity: Math.max(0, alpha), // 限制最小透明度不为负数
+    zIndex: 10 - depth,
+  };
 }
 
 function handleSwipe(direction: SwipeDirection, rating: ReviewRating) {
-  if (!currentCard.value) return
+  if (!currentCard.value) return;
 
-  // 乐观更新：立即切卡
-  cardStore.swipeCard(direction)
-
-  // 后台写入
-  cardStore.commitReview({
+  const reviewResult = {
     cardId: currentCard.value.id,
     rating,
     direction,
     timestamp: Date.now(),
-  })
+  };
+
+  // 修复：必须传入 reviewResult，Store 才会更新 FSRS 状态并持久化
+  cardStore.swipeCard(direction, reviewResult);
+
+  // 后台写入复习记录
+  cardStore.commitReview(reviewResult);
 }
 
 function handleFlip() {
@@ -5667,7 +6946,7 @@ function handleFlip() {
 </script>
 
 <style lang="less" scoped>
-@import '@/styles/variables.less';
+@import "@/styles/variables.less";
 
 .card-stack {
   position: relative;
@@ -5702,9 +6981,10 @@ function handleFlip() {
   left: 0;
   width: 100%;
   height: 100%;
-  border-radius: @radius-lg;
+  border-radius: @radius-sm; // 修正：与真实的卡片圆角保持一致
   border: 1px solid @color-border;
   background: @color-bg-card;
+  box-shadow: @shadow-card; // 修正：加上阴影，才会有真正的层次感
   pointer-events: none;
   transition: all 350ms cubic-bezier(0.25, 0.8, 0.25, 1);
 }
@@ -5786,50 +7066,89 @@ function handleFlip() {
   color: @color-text-muted;
 }
 
-.stats-row {
-  display: flex;
-  align-items: center;
-  gap: @space-md;
-  margin-top: 2px;
-}
-
-.stat-item {
-  font-size: @font-size-xs;
-  color: @color-text-muted;
-}
-
-// ===== 快捷键提示 =====
-.card-stack__shortcuts {
+// ===== 组间休息弹窗 =====
+.break-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(247, 245, 240, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: @space-md;
-  flex-wrap: wrap;
-  padding: 0 @space-md @space-md;
-  opacity: 0.5;
-  transition: opacity @transition-fast;
+  z-index: 200;
+  animation: breakFadeIn 0.35s ease;
+}
 
-  &:hover {
-    opacity: 0.8;
+@keyframes breakFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
-.shortcut-key {
-  font-size: 11px;
-  color: @color-text-muted;
-  white-space: nowrap;
+.break-card {
+  width: 280px;
+  background: #fefdfc;
+  border: 1px solid @color-border;
+  border-radius: @radius-md;
+  box-shadow: 0 12px 48px rgba(58, 53, 47, 0.1);
+  padding: @space-xl @space-lg;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
 
-  kbd {
-    display: inline-block;
-    padding: 1px 5px;
-    font-size: 10px;
-    font-family: @font-family;
-    color: @color-text-muted;
-    background: @color-surface;
-    border: 1px solid @color-border;
-    border-radius: 3px;
-    margin-right: 2px;
-    line-height: 1.4;
+  .break-icon {
+    font-size: 40px;
+    margin-bottom: @space-sm;
+  }
+
+  h3 {
+    font-size: @font-size-lg;
+    color: @color-text-primary;
+    margin-bottom: @space-xs;
+  }
+
+  .break-sub {
+    font-size: @font-size-sm;
+    color: @color-text-secondary;
+
+    strong {
+      color: @color-text-primary;
+      font-weight: 700;
+    }
+  }
+}
+
+.break-divider {
+  width: 40px;
+  height: 1px;
+  background: @color-border-hover;
+  margin: @space-md 0;
+}
+
+.break-hint {
+  font-size: @font-size-xs;
+  color: @color-text-muted;
+  margin-bottom: @space-lg;
+}
+
+.btn-continue {
+  width: 100%;
+  padding: 12px;
+  background: @color-text-primary;
+  color: #fefdfc;
+  border-radius: @radius-sm;
+  font-size: @font-size-sm;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  transition: transform @transition-fast;
+
+  &:active {
+    transform: scale(0.97);
   }
 }
 </style>
@@ -5837,9 +7156,13 @@ function handleFlip() {
 
 <file path="src/stores/card.ts">
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import type { Card, ReviewResult, SwipeDirection } from '@/types'
 import { createFSRSScheduler } from '@/services/fsrs'
+import { saveCards, loadAllCards, loadNote, updateCard, removeCard, saveReview } from '@/services/storage'
+import { chunkNote } from '@/services/chunker'
+import { generateQuestion } from '@/services/ai'
+import { useSettingsStore } from '@/stores/settings'
 
 export const useCardStore = defineStore('card', () => {
   // ===== 状态 =====
@@ -5847,6 +7170,10 @@ export const useCardStore = defineStore('card', () => {
   const history = ref<ReviewResult[]>([])
   /** 正在被 AI 处理的卡片 ID 集合（驱动骨架屏） */
   const loadingCardIds = ref<Set<string>>(new Set())
+  /** 当前组已复习数（存档点机制） */
+  const groupReviewed = ref(0)
+  /** 是否展示组间休息提示 */
+  const showGroupBreak = ref(false)
 
   // ===== 计算属性 =====
   /** 当前可见的卡片（Top 4，懒加载渲染） */
@@ -5923,7 +7250,6 @@ export const useCardStore = defineStore('card', () => {
 
   /** 持久化卡片到 IndexedDB */
   async function persistCards(cardList?: Card[]) {
-    const { saveCards } = await import('@/services/storage')
     await saveCards(cardList || cards.value)
   }
 
@@ -5931,25 +7257,37 @@ export const useCardStore = defineStore('card', () => {
   function swipeCard(direction: SwipeDirection, result?: ReviewResult) {
     if (cards.value.length === 0) return
 
+    // 存档点预判：先把 break 设好再切卡，避免下一张卡片短暂闪现
+    const groupSize = useSettingsStore().settings.cardsPerGroup || 10
+    if (groupReviewed.value + 1 >= groupSize) {
+      showGroupBreak.value = true
+    }
+
     const [swiped, ...rest] = cards.value
     cards.value = rest
 
     if (result) {
       history.value.push(result)
-      // 如果卡片需要再次复习，根据 FSRS 计算下次复习时间后放回队列
+
+      // FSRS 调度：计算卡片的新记忆周期
+      const fsrs = createFSRSScheduler()
+      const updatedCard = fsrs.schedule(swiped, result.rating)
+
+      // 左滑（遗忘）：重新插入队列末尾
       if (direction === 'left') {
-        // 左滑 = 不知道，放回队列尾部较近位置
-        const fsrs = createFSRSScheduler()
-        const updated = fsrs.schedule(swiped, 1) // 最低评分
-        cards.value.push(updated)
+        cards.value.push(updatedCard)
         cards.value.sort((a, b) => a.fsrsState.due - b.fsrsState.due)
       }
+
+      // 异步持久化（fire-and-forget，不阻塞 UI）
+      updateCard(updatedCard).catch(console.error)
     }
+
+    groupReviewed.value++
   }
 
   /** 乐观更新：立即切卡，异步写入存储 */
   async function commitReview(result: ReviewResult) {
-    const { saveReview } = await import('@/services/storage')
     // 后台写入 IndexedDB（fire-and-forget）
     saveReview(result).catch(console.error)
   }
@@ -5960,68 +7298,104 @@ export const useCardStore = defineStore('card', () => {
     history.value = []
   }
 
-  // ===== JIT 懒加载出题 =====
+  // ===== JIT 懒加载出题（分块版） =====
 
   /**
-   * 确保笔记都有对应的卡片（未 AI 处理的卡片标记为 aiGenerated: false）
+   * 确保笔记都有对应的卡片：每篇笔记先本地按标题/高亮切块，
+   * 再为每个 Chunk 创建一张 pending 卡片，同源卡片自动错开 due 日期。
    *
-   * - 已存在 AI 生成卡片（aiGenerated: true）的笔记 → 跳过
-   * - 存在但 aiGenerated: false 的卡片 → 视为待处理，加入队列
-   * - 完全无卡片的笔记 → 创建 pending 卡片，受 dailyLimit 限制
+   * - 已有任意卡片（生成或待处理）的笔记 → 跳过
+   * - 无卡片的笔记 → 加载 rawBody → chunkNote → N 张 pending 卡片
    *
    * 返回本次新创建的 pending 卡片
    */
   async function ensureCardsForNotes(
-    notes: { id: string; fileName: string }[],
+    notes: { id: string; fileName: string; path: string }[],
     dailyLimit: number
   ): Promise<Card[]> {
-    const { loadAllCards } = await import('@/services/storage')
-
     const existingCards = await loadAllCards()
 
-    // 分离已有 AI 卡片、已有 pending 卡片、和完全无卡片的笔记
-    const hasGeneratedCard = new Set<string>()
-    const hasPendingCard = new Set<string>()
-
+    // 已有任意卡片的笔记 → 跳过
+    const noteIdsWithCards = new Set<string>()
     for (const c of existingCards) {
-      if (c.aiGenerated) {
-        hasGeneratedCard.add(c.noteId)
-      } else if (c.noteId) {
-        hasPendingCard.add(c.noteId)
+      if (c.noteId) noteIdsWithCards.add(c.noteId)
+    }
+
+    // 已有 pending 卡片直接加入队列（不占 dailyLimit 配额）
+    const pendingCards = existingCards.filter((c) => !c.aiGenerated)
+
+    // 需要新建卡片的笔记：完全没有卡片的笔记
+    const notesNeedingCards = notes.filter((n) => !noteIdsWithCards.has(n.id))
+
+    const fsrs = createFSRSScheduler()
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const allNewCards: Card[] = []
+
+    for (const note of notesNeedingCards) {
+      // 达到每日上限 → 停止
+      if (allNewCards.length + pendingCards.length >= dailyLimit) break
+
+      try {
+        // 加载笔记的原始 Markdown 正文用于分块
+        const fullNote = await loadNote(note.id)
+        const rawBody = fullNote?.rawBody || ''
+        const noteSummary = fullNote?.aiSummary || ''
+
+        // 本地分块
+        const chunks = chunkNote(rawBody)
+
+        if (chunks.length === 0) {
+          // 分块后没有任何有效 chunk → 跳过这篇笔记
+          console.log(`[JIT] 笔记无有效内容，跳过: ${note.fileName}`)
+          continue
+        }
+
+        // 为每个 chunk 创建一张 pending 卡片，due 日期错开
+        for (let i = 0; i < chunks.length; i++) {
+          if (allNewCards.length + pendingCards.length >= dailyLimit) break
+
+          const chunk = chunks[i]
+          const fsrsState = fsrs.initFSRSState()
+          // 同源卡片错开 due：chunk 0 今天，chunk 1 明天，chunk 2 后天...
+          fsrsState.due = now + i * DAY_MS
+
+          allNewCards.push({
+            id: `card:${note.id}:${i}`,
+            noteId: note.id,
+            noteFileName: note.fileName,
+            notePath: note.path,
+            question: '',
+            answer: '',
+            keywords: [],
+            aiGenerated: false,
+            fsrsState,
+            createdAt: now,
+            chunk: chunk.text,
+            chunkIndex: i,
+            totalChunks: chunks.length,
+            chunkHeading: chunk.headingContext || undefined,
+            noteSummary,
+          })
+        }
+
+        if (chunks.length > 0) {
+          console.log(
+            `[JIT] 笔记分块完成: ${note.fileName} → ${chunks.length} 张卡片`
+          )
+        }
+      } catch (e) {
+        console.warn(`[JIT] 笔记分块失败，跳过: ${note.fileName}`, e)
       }
     }
 
-    // pending 卡片直接加入队列（不占 dailyLimit 配额，因为已经创建过了）
-    const pendingCards = existingCards.filter((c) => !c.aiGenerated)
-
-    // 需要新建卡片的笔记：既没有 generated 也没有 pending 的笔记
-    const notesNeedingCards = notes.filter(
-      (n) => !hasGeneratedCard.has(n.id) && !hasPendingCard.has(n.id)
-    )
-
-    // 每日新卡上限
-    const quota = Math.max(0, dailyLimit - pendingCards.length)
-    const toProcess = notesNeedingCards.slice(0, Math.max(0, quota))
-
-    const fsrs = createFSRSScheduler()
-    const newCards: Card[] = toProcess.map((note) => ({
-      id: `card:${note.id}`,
-      noteId: note.id,
-      noteFileName: note.fileName,
-      question: '',
-      answer: '',
-      keywords: [],
-      aiGenerated: false,
-      fsrsState: fsrs.initFSRSState(),
-      createdAt: Date.now(),
-    }))
-
-    if (newCards.length > 0) {
-      await persistCards(newCards)
+    if (allNewCards.length > 0) {
+      await persistCards(allNewCards)
     }
 
-    // 将所有待处理卡片加入队列
-    const allPending = [...pendingCards, ...newCards]
+    // 将所有待处理卡片加入队列（按 ID 去重，防止与已有卡片重复）
+    const existingIds = new Set(cards.value.map((c) => c.id))
+    const allPending = [...pendingCards, ...allNewCards].filter((c) => !existingIds.has(c.id))
     if (allPending.length > 0) {
       cards.value = [...cards.value, ...allPending].sort(
         (a, b) => a.fsrsState.due - b.fsrsState.due
@@ -6032,9 +7406,10 @@ export const useCardStore = defineStore('card', () => {
   }
 
   /**
-   * 按需处理一张 pending 卡片：调用 AI 出题 → 更新卡片 → 持久化
+   * 按需处理一张 pending 卡片：将卡片的 Chunk 文本发给 AI 出题 → 更新 → 持久化
    *
-   * 如果 AI 未配置或调用失败，自动降级为笔记首行/摘要卡片
+   * - 如果 AI 返回 question: null（chunk 无考点），静默删除卡片
+   * - 如果 AI 未配置或调用失败，降级为 chunk 文本首句
    */
   async function processPendingCard(card: Card): Promise<void> {
     // 防御：已处理过或正在处理中
@@ -6043,53 +7418,74 @@ export const useCardStore = defineStore('card', () => {
     loadingCardIds.value = new Set([...loadingCardIds.value, card.id])
 
     try {
-      const { useSettingsStore } = await import('@/stores/settings')
-      const { loadNote, updateCard } = await import('@/services/storage')
       const settingsStore = useSettingsStore()
       const aiConfigured = !!settingsStore.settings.aiApiKey
 
+      // 加载笔记（用于回填旧卡片缺失的元信息 + 获取 chunk 文本）
       const note = await loadNote(card.noteId)
-      if (!note) throw new Error(`笔记不存在: ${card.noteId}`)
+
+      // 优先使用卡片的 chunk 文本，否则回退到整篇笔记
+      const sourceText = card.chunk || note?.content || ''
+      const noteSummary = card.noteSummary || note?.aiSummary || ''
+      // 回填旧卡片缺失的元信息字段
+      const noteFileName = card.noteFileName || note?.fileName || ''
+      const notePath = card.notePath || note?.path || ''
+
+      // 组装 Prompt：只给文件名做语境，不给章节标题（防止 AI 懒到直接改写标题）
+      const promptContext = `【所属文件】：${noteFileName}
+【片段内容】：
+${sourceText}`
+
+      // 🔍 诊断日志：打印发给 AI 的完整内容（截取前 200 字）
+      console.log(`[JIT] 发给 AI 的内容（${sourceText.length}字）: ${promptContext.slice(0, 200)}...`)
+      console.log(`[JIT] AI 是否配置: ${aiConfigured}, 卡片状态 aiGenerated=${card.aiGenerated}`)
 
       let question = ''
       let answer = ''
       let keywords: string[] = []
-      let highlightSnippet = ''
-      let noteSummary = note.aiSummary || ''
 
       if (aiConfigured) {
         try {
-          const { generateQuestion } = await import('@/services/ai')
           const result = await generateQuestion(
             {
               apiKey: settingsStore.settings.aiApiKey,
               baseUrl: settingsStore.settings.aiBaseUrl,
               model: settingsStore.settings.aiModel,
             },
-            note.content
+            promptContext
           )
+
+          // AI 判断此 chunk 无考点 → 静默删除
+          if (result.question === null || result.question === '') {
+            console.log(`[JIT] Chunk 无考点，静默删除: ${card.id}`)
+            cards.value = cards.value.filter((c) => c.id !== card.id)
+            await removeCard(card.id)
+            return
+          }
+
           question = result.question
           answer = result.answer
           keywords = result.keywords || []
-          highlightSnippet = result.keySentences?.[0]?.slice(0, 120) || ''
+          console.log(`[JIT] AI 返回成功: q="${question.slice(0, 60)}..." a="${answer.slice(0, 60)}..."`)
         } catch (e) {
-          console.warn(`[JIT] AI 出题失败，降级为笔记摘录: ${card.id}`, e)
-          const firstLine = note.content.split('\n')[0]?.trim()
-          question = firstLine || note.fileName.replace('.md', '')
-          answer = note.content.slice(0, 300).trim()
+          console.warn(`[JIT] AI 调用异常，降级: ${card.id}`, e)
+          // 降级：明确标记为 AI 失败，不把 chunk 原文伪装成题目
+          question = '⚠️ AI 出题失败'
+          answer = '请在设置页检查 API Key 和网络连接后，删除旧卡片并重新生成。\n\n---\n原始笔记片段：\n' + sourceText.slice(0, 200).trim()
         }
       } else {
-        const firstLine = note.content.split('\n')[0]?.trim()
-        question = firstLine || note.fileName.replace('.md', '')
-        answer = note.content.slice(0, 300).trim()
+        // AI 未配置：保留清晰的状态提示，不用 chunk 原文冒充题目
+        question = '⚙️ 请配置 AI API Key'
+        answer = '前往「设置 → AI 出题」填写 DeepSeek API Key 后，删除旧卡片重新生成即可自动出题。\n\n---\n笔记片段预览：\n' + sourceText.slice(0, 200).trim()
       }
 
       const updatedCard: Card = {
-        ...card,
+        ...toRaw(card),
         question,
         answer,
         keywords,
-        highlightSnippet,
+        noteFileName,
+        notePath,
         noteSummary,
         aiGenerated: true,
       }
@@ -6102,8 +7498,23 @@ export const useCardStore = defineStore('card', () => {
 
       // 始终持久化，防止用户快速滑动导致 AI 结果丢失
       await updateCard(updatedCard)
+      console.log(`[JIT] 卡片已持久化: ${updatedCard.id} aiGenerated=${updatedCard.aiGenerated} q=${updatedCard.question.slice(0, 30)}...`)
     } catch (e) {
-      console.warn(`[JIT] 处理卡片失败: ${card.id}`, e)
+      // 外层兜底：持久化失败等极端情况 → 标记为失败，不伪装成正常卡片
+      console.warn(`[JIT] 处理卡片致命错误，降级: ${card.id}`, e)
+      const sourceText = card.chunk || ''
+      const fallbackQuestion = '⚠️ 卡片处理异常'
+      const fallbackAnswer = '请删除此卡片后重试。\n\n笔记片段：\n' + sourceText.slice(0, 200).trim()
+
+      const idx = cards.value.findIndex((c) => c.id === card.id)
+      if (idx >= 0) {
+        cards.value[idx] = {
+          ...cards.value[idx],
+          question: fallbackQuestion,
+          answer: fallbackAnswer,
+          aiGenerated: true,
+        }
+      }
     } finally {
       loadingCardIds.value = new Set(
         [...loadingCardIds.value].filter((id) => id !== card.id)
@@ -6111,28 +7522,80 @@ export const useCardStore = defineStore('card', () => {
     }
   }
 
-  /**
-   * 后台预热：提前为队列中接下来的 N 张 pending 卡片调用 AI
-   *
-   * 应在当前卡片已处理后调用（非阻塞，fire-and-forget）
-   */
-  function prewarmCards(startIndex: number, count: number): void {
-    const targets = cards.value
-      .slice(startIndex, startIndex + count)
-      .filter((c) => !c.aiGenerated && !loadingCardIds.value.has(c.id))
+  // ===== 后台预热任务队列（全局空闲时间执行，不依赖滑动） =====
+  let prewarmQueue: Card[] = []
+  let activePrewarmCount = 0
+  let prewarmRunning = false
+  const MAX_PREWARM_CONCURRENCY = 1
 
-    for (const card of targets) {
-      // fire-and-forget：不阻塞 UI，后台静默执行
-      processPendingCard(card).catch((e) =>
-        console.warn(`[JIT] 预热失败: ${card.id}`, e)
-      )
+  function drainPrewarmQueue() {
+    if (!prewarmRunning) return
+
+    while (activePrewarmCount < MAX_PREWARM_CONCURRENCY && prewarmQueue.length > 0) {
+      const card = prewarmQueue.shift()!
+      if (card.aiGenerated || loadingCardIds.value.has(card.id)) continue
+
+      activePrewarmCount++
+      processPendingCard(card)
+        .catch((e) => console.warn(`[JIT] 预热失败: ${card.id}`, e))
+        .finally(() => {
+          activePrewarmCount--
+          // 处理完一张后，延迟 500ms 再处理下一张，避免 API 突发
+          setTimeout(() => drainPrewarmQueue(), 500)
+        })
     }
+
+    // 队列为空且无活跃任务 → 结束本轮预热
+    if (activePrewarmCount === 0 && prewarmQueue.length === 0) {
+      prewarmRunning = false
+      console.log('[JIT] 后台预热队列已清空')
+    }
+  }
+
+  /** 重新填充队列（从 cards 中挑选所有未处理的 pending 卡片） */
+  function refillPrewarmQueue() {
+    const pending = cards.value.filter(
+      (c) => !c.aiGenerated && !loadingCardIds.value.has(c.id)
+    )
+    for (const card of pending) {
+      if (!prewarmQueue.find((c) => c.id === card.id)) {
+        prewarmQueue.push(card)
+      }
+    }
+  }
+
+  /**
+   * 启动后台预热：在全局空闲时，不阻塞 UI 地处理待出题卡片。
+   *
+   * 由 ReviewView onMounted 调用一次即可，不依赖滑动事件。
+   * 最多处理 batchSize 张（默认 10），并发 1，间隔 500ms。
+   */
+  function startBackgroundPrewarm(batchSize = 10): void {
+    if (prewarmRunning) return
+
+    prewarmRunning = true
+
+    // 填充队列：取前 batchSize 张未处理卡片
+    refillPrewarmQueue()
+    const toProcess = prewarmQueue.splice(0, batchSize)
+    prewarmQueue = toProcess
+
+    console.log(`[JIT] 启动后台预热，队列 ${toProcess.length} 张卡片`)
+    drainPrewarmQueue()
+  }
+
+  /** 继续下一组：重置存档点计数器 */
+  function continueNextGroup() {
+    groupReviewed.value = 0
+    showGroupBreak.value = false
   }
 
   return {
     cards,
     history,
     loadingCardIds,
+    groupReviewed,
+    showGroupBreak,
     visibleCards,
     currentCard,
     remaining,
@@ -6148,142 +7611,10 @@ export const useCardStore = defineStore('card', () => {
     reset,
     ensureCardsForNotes,
     processPendingCard,
-    prewarmCards,
+    startBackgroundPrewarm,
+    continueNextGroup,
   }
 })
-</file>
-
-<file path="src/types/index.ts">
-/** 笔记源文件 */
-export interface NoteSource {
-  id: string
-  path: string
-  fileName: string
-  /** 纯文本内容（卡片复习用，已去除 Markdown 语法） */
-  content: string
-  /** 原始 Markdown 正文（笔记详情渲染用，保留 Wikilinks/Callout 等语法） */
-  rawBody?: string
-  frontmatter: Record<string, any>
-  /** 仓库名，用于区分不同 Git 仓库 */
-  repoName?: string
-  /** 文件最后修改时间 */
-  lastModified?: number
-  /** AI 生成的内容摘要（笔记详情页展示） */
-  aiSummary?: string
-}
-
-/** 一张复习卡片 */
-export interface Card {
-  id: string
-  /** 来源笔记 ID */
-  noteId: string
-  /** 卡片正面：问题 */
-  question: string
-  /** 卡片背面：答案提示 / 原文片段 */
-  answer: string
-  /** 原文在笔记中的高亮片段 */
-  highlightSnippet?: string
-  /** 答案关键词（本地匹配用） */
-  keywords: string[]
-  /** 来源笔记文件名（卡片上展示用，可点击跳转） */
-  noteFileName?: string
-  /** 来源笔记的 AI 摘要（卡片背面展示，辅助理解上下文） */
-  noteSummary?: string
-  /** AI 生成的题目（可选，没有时 fallback 到手写字段） */
-  aiGenerated?: boolean
-  /** FSRS 状态 */
-  fsrsState: FSRSState
-  /** 用户第一次见到的时间 */
-  createdAt: number
-}
-
-/** FSRS 卡片状态 */
-export interface FSRSState {
-  /** 稳定性 */
-  stability: number
-  /** 难度 */
-  difficulty: number
-  /** 下次复习时间戳 */
-  due: number
-  /** 已复习次数 */
-  reps: number
-  /** 状态：新卡片 / 学习中 / 已掌握 */
-  state: 'new' | 'learning' | 'review' | 'relearning'
-  /** 上次复习时间 */
-  lastReview?: number
-}
-
-/** 复习评分 1-5 */
-export type ReviewRating = 1 | 2 | 3 | 4 | 5
-
-/** AI 判分返回 */
-export interface AIJudgeResult {
-  score: ReviewRating
-  feedback: string
-  /** 匹配到的关键点 */
-  matchedPoints: string[]
-}
-
-/** AI 出题返回 */
-export interface AIGenerateResult {
-  question: string
-  answer: string
-  /** 原文中的关键句子（用于高亮） */
-  keySentences: string[]
-  /** 答案核心关键词（用于本地匹配评分） */
-  keywords: string[]
-}
-
-/** 用户设置 */
-export interface UserSettings {
-  /** 笔记来源：本地文件夹 / GitHub 仓库 */
-  noteSource: 'local' | 'github'
-  /** 本地笔记文件夹路径 */
-  localNotePath: string
-  /** 启动时自动拉取 GitHub 仓库 */
-  pullOnStartup: boolean
-  /** GitHub Personal Access Token */
-  githubToken: string
-  /** 目标仓库列表 */
-  repos: GitRepoConfig[]
-  /** AI API Key */
-  aiApiKey: string
-  /** AI API Base URL */
-  aiBaseUrl: string
-  /** AI 模型名 */
-  aiModel: string
-  /** FSRS 每日目标新卡数 */
-  dailyNewCards: number
-  /** 目标掌握日期（考前冲刺模式，可选） */
-  targetDate?: string
-  /** 上次成功导入的本地路径（应用内部追踪，非用户可见） */
-  lastImportedPath: string
-}
-
-/** Git 仓库配置 */
-export interface GitRepoConfig {
-  /** 仓库地址 */
-  url: string
-  /** 分支 */
-  branch: string
-  /** 笔记目录（仓库内路径） */
-  notePath: string
-  /** 过滤标签，如 #review */
-  tagFilter: string
-}
-
-/** 滑动方向 */
-export type SwipeDirection = 'left' | 'right'
-
-/** 卡片复习结果 */
-export interface ReviewResult {
-  cardId: string
-  rating: ReviewRating
-  direction: SwipeDirection
-  /** AI 评分的详细反馈 */
-  judgeResult?: AIJudgeResult
-  timestamp: number
-}
 </file>
 
 <file path="src/components/card/CardItem.vue">
@@ -6305,8 +7636,8 @@ export interface ReviewResult {
   >
     <!-- ===== 正面：问题 / 骨架屏 ===== -->
     <div class="card-face card-face--front" @dblclick="flip">
-      <!-- AI 处理中骨架屏 -->
-      <div v-if="isLoading && !card.aiGenerated" class="card-content card-skeleton">
+      <!-- AI 处理中骨架屏（所有未生成卡片均显示，防止空白） -->
+      <div v-if="!card.aiGenerated" class="card-content card-skeleton">
         <div class="skeleton-brain">🧠</div>
         <div class="skeleton-bar skeleton-bar--long"></div>
         <div class="skeleton-bar skeleton-bar--medium"></div>
@@ -6316,20 +7647,41 @@ export interface ReviewResult {
       <!-- 正常问题 -->
       <div v-else class="card-content">
         <Quote class="quote-icon" :size="28" :stroke-width="1" />
+        <!-- 分块标题路径 -->
+        <p v-if="displayHeading" class="chunk-heading">
+          <FolderTree :size="12" :stroke-width="1.5" />
+          {{ displayHeading }}
+        </p>
         <h2 class="card-question serif">{{ card.question }}</h2>
         <div class="divider"></div>
-        <button class="btn-flip-hint" @pointerdown.stop @click.stop="flip">
-          <RotateCcw :size="13" :stroke-width="1.5" />
-          <span>翻转查看答案</span>
-        </button>
+        <p class="card-hint">点击翻转 · 滑动切卡</p>
+      </div>
+      <!-- 来源面包屑（固定底部，永远可见） -->
+      <div
+        v-if="card.noteId"
+        class="card-source-footer"
+        @pointerdown.stop
+        @click.stop
+      >
         <router-link
-          v-if="card.noteFileName"
-          :to="`/notes/${card.noteId}`"
+          :to="`/notes/${encodeURIComponent(card.noteId)}`"
           class="card-source"
-          @click.stop
         >
           <FileText :size="11" :stroke-width="1.5" />
-          <span>{{ card.noteFileName }}</span>
+          <span class="breadcrumb-path">
+            <template v-for="(seg, i) in pathSegments" :key="i">
+              <span v-if="i > 0" class="breadcrumb-sep">/</span>
+              <span
+                :class="
+                  i === pathSegments.length - 1
+                    ? 'breadcrumb-last'
+                    : 'breadcrumb-seg'
+                "
+              >
+                {{ seg }}
+              </span>
+            </template>
+          </span>
         </router-link>
       </div>
     </div>
@@ -6337,7 +7689,7 @@ export interface ReviewResult {
     <!-- ===== 背面：参考答案 + 评分按钮 ===== -->
     <div class="card-face card-face--back" @dblclick="flip">
       <!-- 加载中占位 -->
-      <div v-if="isLoading && !card.aiGenerated" class="card-content back-content">
+      <div v-if="!card.aiGenerated" class="card-content back-content">
         <p class="card-answer muted">等待 AI 生成答案...</p>
       </div>
       <!-- 正常答案 -->
@@ -6357,11 +7709,13 @@ export interface ReviewResult {
           </div>
         </div>
         <div class="card-actions">
-          <button class="btn-rating" @click="rate(1)">遗忘</button>
+          <button class="btn-rating" @pointerdown.stop @click="rate(1)">
+            遗忘
+          </button>
           <div class="action-divider"></div>
-          <button class="btn-rating" @click="rate(3)">模糊</button>
-          <div class="action-divider"></div>
-          <button class="btn-rating primary" @click="rate(5)">掌握</button>
+          <button class="btn-rating" @pointerdown.stop @click="rate(3)">
+            模糊
+          </button>
         </div>
       </template>
     </div>
@@ -6369,160 +7723,212 @@ export interface ReviewResult {
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, onMounted } from 'vue'
-import { Quote, FileText, RotateCcw, Sparkles } from 'lucide-vue-next'
-import { useCardStore } from '@/stores/card'
-import { scoreAnswer, type ScoreResult } from '@/services/scorer'
-import type { Card, ReviewRating, SwipeDirection } from '@/types'
+import { ref, computed, inject, watch } from "vue";
+import { Quote, FileText, Sparkles, FolderTree } from "lucide-vue-next";
+// import { scoreAnswer, type ScoreResult } from '@/services/scorer'
+import { stripHeadingMarkdown } from '@/services/chunker'
+import type { Card, ReviewRating, SwipeDirection } from "@/types";
 
 const props = defineProps<{
-  card: Card
-  stackIndex: number
-}>()
+  card: Card;
+  stackIndex: number;
+}>();
 
 const emit = defineEmits<{
-  (e: 'swipe', direction: SwipeDirection, rating: ReviewRating): void
-  (e: 'flip'): void
-}>()
+  (e: "swipe", direction: SwipeDirection, rating: ReviewRating): void;
+  (e: "flip"): void;
+}>();
 
-const cardStore = useCardStore()
-
-/** 当前卡片是否正在被 AI 处理 */
-const isLoading = computed(() => cardStore.loadingCardIds.has(props.card.id))
-
-// ===== 注册 flip 方法供键盘快捷键调用（仅顶层卡片） =====
-const registerFlip = inject<(fn: () => void) => void>('registerFlip', undefined)
-onMounted(() => {
-  if (props.stackIndex === 0 && registerFlip) {
-    registerFlip(flip)
-  }
+/** 清理 chunkHeading 中的 Markdown 格式标记，仅展示纯文本 */
+const displayHeading = computed(() => {
+  const raw = props.card.chunkHeading
+  return raw ? stripHeadingMarkdown(raw) : ''
 })
 
+/** 面包屑路径分段 */
+const pathSegments = computed(() => {
+  // notePath > noteFileName > 从 noteId 中提取（格式 local:path/to/file.md）
+  let raw = props.card.notePath || props.card.noteFileName || "";
+  if (!raw && props.card.noteId) {
+    const match = props.card.noteId.match(
+      /^(?:local|github):(?:[^:]+[:/])?(.+)/,
+    );
+    raw = match ? match[1] : props.card.noteId;
+  }
+  // 处理绝对路径：只取最后 3 段，避免显示 C:/Users/... 等系统路径
+  if (/^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("/")) {
+    const segments = raw.split("/").filter(Boolean);
+    raw = segments.slice(-3).join("/");
+  }
+  return raw.split("/").filter(Boolean);
+});
+
+// ===== 注册 flip 方法供键盘快捷键调用（仅顶层卡片，响应式跟随） =====
+const registerFlip = inject<(fn: () => void) => void>("registerFlip", () => {});
+watch(
+  () => props.stackIndex,
+  (newIdx) => {
+    if (newIdx === 0 && registerFlip) {
+      registerFlip(flip);
+    }
+  },
+  { immediate: true },
+);
+
 // ===== 手势 =====
-const isFlipped = ref(false)
-const isSwiping = ref(false)
-const swipeOut = ref<SwipeDirection | null>(null)
-const translateX = ref(0)
-const translateY = ref(0)
-const rotate = ref(0)
-const startX = ref(0)
-const startY = ref(0)
-const currentX = ref(0)
-const currentY = ref(0)
-const SWIPE_THRESHOLD = 80
+const isFlipped = ref(false);
+const isSwiping = ref(false);
+const swipeOut = ref<SwipeDirection | null>(null);
+const translateX = ref(0);
+const translateY = ref(0);
+const rotate = ref(0);
+const startX = ref(0);
+const startY = ref(0);
+const currentX = ref(0);
+const currentY = ref(0);
+const SWIPE_THRESHOLD = 80;
 
 // ===== 本地关键词评分（保留以备后续使用） =====
-const userAnswer = ref('')
-const scoreResult = ref<ScoreResult | null>(null)
+// const userAnswer = ref('')
+// const scoreResult = ref<ScoreResult | null>(null)
 
-function submitAnswer() {
-  if (!userAnswer.value.trim()) return
-  scoreResult.value = scoreAnswer(userAnswer.value.trim(), props.card.keywords || [])
-}
+// function submitAnswer() {
+//   if (!userAnswer.value.trim()) return
+//   scoreResult.value = scoreAnswer(userAnswer.value.trim(), props.card.keywords || [])
+// }
 
-function labelFor(r: number): string {
-  const m: Record<number, string> = {
-    1: '完全错误', 2: '少部分相关', 3: '基本正确', 4: '大部分正确', 5: '完全正确',
-  }
-  return m[r] || ''
-}
+// function labelFor(r: number): string {
+//   const m: Record<number, string> = {
+//     1: '完全错误', 2: '少部分相关', 3: '基本正确', 4: '大部分正确', 5: '完全正确',
+//   }
+//   return m[r] || ''
+// }
 
 // ===== 3D 变换 =====
 const cardStyle = computed(() => {
   if (swipeOut.value) {
-    const xDir = swipeOut.value === 'right' ? 1 : -1
+    // 飞走动画保持不变
+    const xDir = swipeOut.value === "right" ? 1 : -1;
     return {
       transform: `translate3d(${xDir * 800}px, ${translateY.value}px, 0) rotate(${xDir * 30}deg)`,
       opacity: 0,
-      transition: 'all 400ms cubic-bezier(0.25, 0.8, 0.25, 1)',
+      transition: "all 400ms cubic-bezier(0.25, 0.8, 0.25, 1)",
       zIndex: 100,
-    }
+      pointerEvents: "none" as const,
+    };
   }
+
   if (isSwiping.value) {
     return {
       transform: `translate3d(${translateX.value}px, ${translateY.value}px, 0) rotate(${rotate.value}deg)`,
-      transition: 'none',
-      cursor: 'grabbing',
+      transition: "none",
+      cursor: "grabbing",
       zIndex: 100,
-    }
+    };
   }
-  const yOffset = props.stackIndex * 16
-  const scale = 1 - props.stackIndex * 0.06
-  const tilt = props.stackIndex % 2 === 0 ? props.stackIndex * 2 : props.stackIndex * -2
-  const brightness = 1 - props.stackIndex * 0.15
+
+  // 🌟 核心美学优化：沉淀感、微缩放、极弱的自然旋转
+  // 预设几个极其微弱的自然旋转角度，取代机械的数学乘法，看起来更像随手放的纸堆
+  const rotations = [0, 1.2, -0.8, 0.5, -1];
+  const tilt = rotations[props.stackIndex % rotations.length];
+
+  // 改为正数 (props.stackIndex * 14)，让卡片向下堆叠
+  const yOffset = props.stackIndex * 14;
+  // 缩放比例微调
+  const scale = 1 - props.stackIndex * 0.045;
+  // 抛弃 brightness 变黑，改用透明度渐淡，保持纸张原本的洁白
+  const alpha = 1 - props.stackIndex * 0.15;
+
   return {
-    transform: props.stackIndex > 0
-      ? `translateY(${-yOffset}px) scale(${scale}) rotate(${tilt}deg)`
-      : 'translate3d(0, 0, 0)',
-    filter: props.stackIndex > 0 ? `brightness(${brightness})` : 'none',
-    transition: 'all 350ms cubic-bezier(0.25, 0.8, 0.25, 1)',
-    cursor: 'grab',
+    transform:
+      props.stackIndex > 0
+        ? `translateY(${yOffset}px) scale(${scale}) rotate(${tilt}deg)`
+        : "translate3d(0, 0, 0)",
+    opacity: props.stackIndex > 0 ? alpha : 1, // 越靠后的卡片越透明
+    transition: "all 350ms cubic-bezier(0.25, 0.8, 0.25, 1)",
+    cursor: "grab",
     zIndex: 10 - props.stackIndex,
-  }
-})
+  };
+});
 
 // ===== 手势 =====
 function onPointerDown(e: PointerEvent) {
-  if (props.stackIndex > 0) return
-  if (e.pointerType === 'mouse') {
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  }
-  isSwiping.value = true
-  startX.value = e.clientX
-  startY.value = e.clientY
+  if (props.stackIndex > 0 || swipeOut.value) return
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  isSwiping.value = true;
+  startX.value = e.clientX;
+  startY.value = e.clientY;
 }
 function onPointerMove(e: PointerEvent) {
-  if (!isSwiping.value) return
-  currentX.value = e.clientX
-  currentY.value = e.clientY
-  translateX.value = currentX.value - startX.value
-  translateY.value = currentY.value - startY.value
-  rotate.value = translateX.value * 0.05
+  if (!isSwiping.value) return;
+  currentX.value = e.clientX;
+  currentY.value = e.clientY;
+  translateX.value = currentX.value - startX.value;
+  translateY.value = currentY.value - startY.value;
+  rotate.value = translateX.value * 0.05;
 }
 function onPointerUp(_e: PointerEvent) {
-  if (!isSwiping.value) return
-  isSwiping.value = false
-  if (Math.abs(translateX.value) > SWIPE_THRESHOLD) {
-    const direction: SwipeDirection = translateX.value > 0 ? 'right' : 'left'
-    // 无论左划右划都算掌握
-    swipeOut.value = direction
-    setTimeout(() => emit('swipe', direction, 5 as ReviewRating), 400)
+  if (!isSwiping.value) return;
+  isSwiping.value = false;
+
+  const movedX = Math.abs(translateX.value);
+  const movedY = Math.abs(translateY.value);
+
+  if (movedX > SWIPE_THRESHOLD) {
+    // 滑动 → 切卡（左右滑动均视为掌握，精确评分用底部按钮）
+    const direction: SwipeDirection = translateX.value > 0 ? "right" : "left";
+    const rating: ReviewRating = 5;
+    swipeOut.value = direction;
+    setTimeout(() => emit("swipe", direction, rating), 400);
+  } else if (movedX < 5 && movedY < 5) {
+    // 无位移点击 → 翻转
+    translateX.value = 0;
+    translateY.value = 0;
+    rotate.value = 0;
+    flip();
   } else {
-    translateX.value = 0; translateY.value = 0; rotate.value = 0
+    // 小幅拖动 → 回弹
+    translateX.value = 0;
+    translateY.value = 0;
+    rotate.value = 0;
   }
 }
 function onPointerLeave(e: PointerEvent) {
-  if (isSwiping.value && e.pointerType !== 'mouse') onPointerUp(e)
+  if (isSwiping.value && e.pointerType !== "mouse") onPointerUp(e);
 }
 
 function flip() {
-  if (isSwiping.value) return
-  isFlipped.value = !isFlipped.value
-  emit('flip')
+  if (isSwiping.value) return;
+  isFlipped.value = !isFlipped.value;
+  emit("flip");
 }
 function rate(rating: ReviewRating) {
-  const direction: SwipeDirection = rating >= 3 ? 'right' : 'left'
-  swipeOut.value = direction
-  setTimeout(() => emit('swipe', direction, rating), 400)
+  const direction: SwipeDirection = rating >= 3 ? "right" : "left";
+  swipeOut.value = direction;
+  setTimeout(() => emit("swipe", direction, rating), 400);
 }
 </script>
 
 <style lang="less" scoped>
-@import '@/styles/variables.less';
+@import "@/styles/variables.less";
 
 .card-item {
   position: absolute;
-  top: 0; left: 0;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   perspective: 800px;
   transform-style: preserve-3d;
   will-change: transform, opacity;
+  /* 修复：禁止浏览器默认的左右滑动手势（前进/后退），仅允许上下滚动 */
+  touch-action: pan-y;
 }
 
 .card-face {
   position: absolute;
-  top: 0; left: 0;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   backface-visibility: hidden;
@@ -6534,10 +7940,13 @@ function rate(rating: ReviewRating) {
   background: @color-bg-card;
   border: 1px solid @color-border;
   box-shadow: @shadow-card;
+  // 始终保留 transition：前后都有显式 transform 值，不会触发初始动画
+  transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .card-face--front {
   background: @color-bg-card-front;
+  transform: rotateY(0deg); // 显式初始值
 }
 .card-face--back {
   background: @color-bg-card-back;
@@ -6545,9 +7954,12 @@ function rate(rating: ReviewRating) {
 }
 
 .card-item--flipped {
-  .card-face--front { transform: rotateY(180deg); }
-  .card-face--back  { transform: rotateY(0deg); }
-  .card-face { transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1); }
+  .card-face--front {
+    transform: rotateY(180deg);
+  }
+  .card-face--back {
+    transform: rotateY(0deg);
+  }
 }
 
 .card-content {
@@ -6559,10 +7971,32 @@ function rate(rating: ReviewRating) {
   justify-content: center;
   text-align: center;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
+  overflow-wrap: break-word;
+  word-break: break-word;
 
-  &::-webkit-scrollbar { width: 4px; }
-  &::-webkit-scrollbar-thumb { background: @color-border-hover; border-radius: 2px; }
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: @color-border-hover;
+    border-radius: 2px;
+  }
+}
+
+// 背面内容较长需滚动时，justify-content: center 会导致顶部被裁切。
+// flex-start + 首个子元素 margin-top: auto（内容短时居中，长时可滚动）
+.back-content {
+  justify-content: flex-start;
+
+  > :first-child {
+    margin-top: auto;
+  }
+
+  > :last-child {
+    margin-bottom: auto;
+  }
 }
 
 // ===== 点睛之笔：图标、字体与分割线 =====
@@ -6574,6 +8008,22 @@ function rate(rating: ReviewRating) {
 
 .serif {
   font-family: @font-family-serif;
+}
+
+.chunk-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: @color-text-muted;
+  margin-bottom: @space-sm;
+  letter-spacing: 0.03em;
+  max-width: 320px;
+
+  svg {
+    flex-shrink: 0;
+    color: @color-border-hover;
+  }
 }
 
 .card-question {
@@ -6616,7 +8066,11 @@ function rate(rating: ReviewRating) {
 .card-summary-box {
   margin-top: @space-lg;
   padding: @space-sm @space-md;
-  background: linear-gradient(135deg, rgba(138, 131, 119, 0.04), rgba(168, 92, 80, 0.02));
+  background: linear-gradient(
+    135deg,
+    rgba(138, 131, 119, 0.04),
+    rgba(168, 92, 80, 0.02)
+  );
   border: 1px solid @color-border;
   border-radius: @radius-sm;
   border-left: 2px solid @color-warning;
@@ -6646,32 +8100,26 @@ function rate(rating: ReviewRating) {
   margin: 0;
 }
 
-.btn-flip-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: @space-xs;
-  padding: @space-xs @space-md;
+.card-hint {
   font-size: @font-size-xs;
   color: @color-text-muted;
-  background: transparent;
-  border: 1px solid @color-border;
-  border-radius: @radius-full;
   letter-spacing: 0.05em;
-  transition: all @transition-fast;
-  cursor: pointer;
+}
 
-  &:hover {
-    color: @color-text-primary;
-    border-color: @color-border-hover;
-    background: @color-surface;
-  }
+// ===== 来源面包屑（正面固定底部） =====
+.card-source-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: @space-sm @space-md;
+  border-top: 1px solid @color-border;
+  flex-shrink: 0;
 }
 
 .card-source {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: @space-sm;
   padding: 2px @space-sm;
   font-size: 11px;
   color: @color-text-muted;
@@ -6679,11 +8127,36 @@ function rate(rating: ReviewRating) {
   border-radius: @radius-sm;
   text-decoration: none;
   transition: all @transition-fast;
+  max-width: 100%;
+  overflow: hidden;
 
   &:hover {
     color: @color-text-secondary;
     background: @color-border;
   }
+}
+
+.breadcrumb-path {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb-sep {
+  margin: 0 1px;
+  color: @color-border-hover;
+  font-size: 10px;
+}
+
+.breadcrumb-seg {
+  color: @color-text-muted;
+}
+
+.breadcrumb-last {
+  color: @color-text-secondary;
+  font-weight: 500;
 }
 
 .card-highlight {
@@ -6718,8 +8191,9 @@ function rate(rating: ReviewRating) {
   transition: color @transition-fast;
   letter-spacing: 0.1em;
 
-  &:hover { color: @color-text-primary; }
-  &.primary { color: @color-text-primary; font-weight: 600; }
+  &:hover {
+    color: @color-text-primary;
+  }
 }
 
 .action-divider {
@@ -6772,13 +8246,22 @@ function rate(rating: ReviewRating) {
 }
 
 @keyframes skeleton-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 @keyframes skeleton-pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 </style>
 </file>

@@ -1,55 +1,77 @@
 /**
  * 本地笔记分块器 —— 将一篇 Markdown 笔记按结构拆成多个 Chunk
  *
- * 策略优先级：
- *   1. 按 H2/H3 标题切分（结构驱动，可预测）
- *   2. 在每个标题 section 内，优先抽取包含 ==高亮== 或 **加粗** 的段落
- *   3. 单段超过 800 字时按段落二次切分
- *   4. 无标题的纯文本按 800 字 / 段落兜底切分
- *
- * 每个 Chunk 都会作为一张独立的待出题卡片存入队列。
+ * 策略：
+ *   1. 按 H2/H3 标题切分
+ *   2. 每个 section 作为整体（不暴力拆散），过长则按段落合并
+ *   3. 包含高亮/加粗的段落连带前后文一起保留
+ *   4. 代码块保护：切分前替换为占位符，防止内部空行被拆散
  */
 
 export interface NoteChunk {
-  /** 纯文本内容，直接喂给 AI 出题 */
   text: string
-  /** 标题路径，如 "第一章 > 1.1 什么是 X"，卡片正面展示用 */
   headingContext: string
-  /** 是否包含高亮/加粗（优先出题） */
   isPriority: boolean
 }
 
 // ===== 工具函数 =====
 
-/** 去除行内 Markdown 格式，保留纯文本 */
+/** 去除可能干扰切块的标记，保留加粗、代码等语义格式 */
 function stripInlineMarkdown(text: string): string {
   return text
-    .replace(/==([^=]+)==/g, '$1') // Obsidian 高亮
-    .replace(/\*\*([^*]+)\*\*/g, '$1') // 加粗
-    .replace(/__([^_]+)__/g, '$1') // 加粗（下划线）
-    .replace(/\*([^*]+)\*/g, '$1') // 斜体
-    .replace(/_([^_]+)_/g, '$1') // 斜体（下划线）
-    .replace(/`([^`]+)`/g, '$1') // 行内代码
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // 链接 [text](url)
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '') // 图片
-    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1') // Wikilink [[target]] 或 [[target|alias]]
-    .replace(/^>\s?/gm, '') // 引用标记
-    .replace(/~~([^~]+)~~/g, '$1') // 删除线
+    .replace(/^>\s?/gm, '')
+    .replace(/\[!([a-z]+)\][+-]?[^\n]*\n?/gi, '')
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
     .trim()
 }
 
-/** 判断文本是否包含高亮或加粗（优先级段落标记） */
+/** 去除标题中的 Markdown 格式标记，仅保留纯文本 */
+export function stripHeadingMarkdown(title: string): string {
+  return title
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+    .replace(/\[(.+?)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/\*(.+?)\*/g, '$1')
+    .replace(/_(.+?)_/g, '$1')
+    .replace(/==(.+?)==/g, '$1')
+    .replace(/`(.+?)`/g, '$1')
+    .replace(/~~(.+?)~~/g, '$1')
+    .trim()
+}
+
 function hasPriorityMarkers(text: string): boolean {
   return /==[^=]+==/.test(text) || /\*\*[^*]+\*\*/.test(text)
 }
 
-/** 过滤空白行并将多行合并 */
 function compactLines(text: string): string {
-  return text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-    .join('\n')
+  return text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0).join('\n')
+}
+
+// ===== 代码块保护 =====
+
+/**
+ * 将 ``` 代码块替换为占位符，防止内部空行被 split(/\n{2,}/) 拆散。
+ * 返回 [处理后的文本, 占位符→原文的映射]
+ */
+function protectCodeBlocks(text: string): [string, Map<string, string>] {
+  const map = new Map<string, string>()
+  let counter = 0
+  const protected_ = text.replace(/```[\s\S]*?```/g, (match) => {
+    const placeholder = `__CODEBLOCK_${counter++}__`
+    map.set(placeholder, match)
+    return placeholder
+  })
+  return [protected_, map]
+}
+
+function restoreCodeBlocks(text: string, map: Map<string, string>): string {
+  let result = text
+  for (const [placeholder, original] of map) {
+    result = result.replace(placeholder, original)
+  }
+  return result
 }
 
 // ===== 核心切分 =====
@@ -60,219 +82,147 @@ interface HeadingSection {
   level: number
 }
 
-/**
- * 按 H2/H3 标题切分原始 Markdown
- *
- * 返回的每个 section 包含该标题下的正文、标题路径和层级。
- * 正文不包含标题行本身。
- */
 function splitByHeadings(rawMarkdown: string): HeadingSection[] {
   const lines = rawMarkdown.split('\n')
   const sections: HeadingSection[] = []
   const headingStack: { title: string; level: number }[] = []
-
   let currentTextLines: string[] = []
-  let lastHeadingIndex = -1
 
   function flushSection() {
     const text = compactLines(currentTextLines.join('\n'))
-    if (text.length > 0 || sections.length === 0) {
-      const headingContext =
-        headingStack.length > 0
-          ? headingStack.map((h) => h.title).join(' > ')
-          : ''
+    if (text.length > 0) {
       sections.push({
         text,
-        headingContext,
+        headingContext: headingStack.length > 0 ? headingStack.map(h => h.title).join(' > ') : '',
         level: headingStack.length > 0 ? headingStack[headingStack.length - 1].level : 0,
       })
     }
     currentTextLines = []
   }
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
+  for (const line of lines) {
     const h2 = line.match(/^##\s+(.+)/)
     const h3 = line.match(/^###\s+(.+)/)
-
     if (h2) {
       flushSection()
-      // 弹出所有同层或更深层的标题
-      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 2) {
-        headingStack.pop()
-      }
-      headingStack.push({ title: h2[1].trim(), level: 2 })
-      lastHeadingIndex = i
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 2) headingStack.pop()
+      headingStack.push({ title: stripHeadingMarkdown(h2[1].trim()), level: 2 })
     } else if (h3) {
       flushSection()
-      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 3) {
-        headingStack.pop()
-      }
-      headingStack.push({ title: h3[1].trim(), level: 3 })
-      lastHeadingIndex = i
+      while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= 3) headingStack.pop()
+      headingStack.push({ title: stripHeadingMarkdown(h3[1].trim()), level: 3 })
     } else {
       currentTextLines.push(line)
     }
   }
-
-  // 最后一个 section
   flushSection()
-
   return sections
 }
 
-/**
- * 从段落中提取包含高亮/加粗的"金句"作为独立 Chunk
- *
- * 这些段落通常标记了用户认为最重要的内容，值得优先出题。
- */
-function extractPriorityChunks(section: HeadingSection): NoteChunk[] {
-  const paragraphs = section.text.split(/\n{2,}/)
+/** 将 section 文本转为 chunk，保护代码块不被拆散 */
+function sectionToChunks(section: HeadingSection): NoteChunk[] {
+  const [protectedText, codeMap] = protectCodeBlocks(section.text)
+
+  // 用 \n{2,} 分段落（代码块已被占位符保护）
+  const paragraphs = protectedText.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+
+  // 找到优先级段落的下标
+  const priorityIndices: number[] = []
+  for (let i = 0; i < paragraphs.length; i++) {
+    if (hasPriorityMarkers(paragraphs[i])) priorityIndices.push(i)
+  }
+
+  // 无优先级段落 → 整段处理
+  if (priorityIndices.length === 0) {
+    const cleaned = restoreCodeBlocks(stripInlineMarkdown(protectedText), codeMap)
+    if (cleaned.length < 80) return []
+    // 过长则按 800 字合并段落
+    if (cleaned.length > 800) {
+      return splitLongText(paragraphs, section.headingContext, codeMap)
+    }
+    return [{ text: cleaned, headingContext: section.headingContext, isPriority: false }]
+  }
+
+  // 有优先级段落 → 每个优先级段落带前后各 1 段作为上下文
   const chunks: NoteChunk[] = []
+  const usedIndices = new Set<number>()
 
-  for (const para of paragraphs) {
-    const trimmed = para.trim()
-    if (!trimmed || trimmed.length < 20) continue
-
-    if (hasPriorityMarkers(trimmed)) {
-      // 去除标记后得到纯文本
-      const cleaned = stripInlineMarkdown(trimmed)
-      if (cleaned.length >= 20) {
-        chunks.push({
-          text: cleaned,
-          headingContext: section.headingContext,
-          isPriority: true,
-        })
+  for (const pi of priorityIndices) {
+    const start = Math.max(0, pi - 1)
+    const end = Math.min(paragraphs.length - 1, pi + 1)
+    const contextParas: string[] = []
+    for (let j = start; j <= end; j++) {
+      if (!usedIndices.has(j)) {
+        contextParas.push(paragraphs[j])
+        usedIndices.add(j)
       }
+    }
+    const combined = contextParas.join('\n\n')
+    const restored = restoreCodeBlocks(stripInlineMarkdown(combined), codeMap)
+    if (restored.length >= 80) {
+      chunks.push({ text: restored, headingContext: section.headingContext, isPriority: true })
+    }
+  }
+
+  // 剩余未被覆盖的段落，作为普通 chunk
+  const remaining: string[] = []
+  for (let i = 0; i < paragraphs.length; i++) {
+    if (!usedIndices.has(i)) remaining.push(paragraphs[i])
+  }
+  if (remaining.length > 0) {
+    const combined = remaining.join('\n\n')
+    const restored = restoreCodeBlocks(stripInlineMarkdown(combined), codeMap)
+    if (restored.length >= 80) {
+      chunks.push({ text: restored, headingContext: section.headingContext, isPriority: false })
     }
   }
 
   return chunks
 }
 
-/**
- * 按段落拆分长文本（兜底策略）
- */
-function splitByParagraphs(text: string, headingContext: string): NoteChunk[] {
-  const paragraphs = text.split(/\n{2,}/)
+/** 长文本按段落合并（已保护代码块） */
+function splitLongText(paragraphs: string[], headingContext: string, codeMap: Map<string, string>): NoteChunk[] {
   const chunks: NoteChunk[] = []
   let buffer = ''
-
   for (const para of paragraphs) {
-    const trimmed = para.trim()
-    if (!trimmed) continue
-
-    const cleaned = stripInlineMarkdown(trimmed)
+    const cleaned = stripInlineMarkdown(para)
     if (!cleaned) continue
-
-    if (buffer && (buffer.length + cleaned.length > 800)) {
-      if (buffer.trim().length >= 30) {
-        chunks.push({
-          text: buffer.trim(),
-          headingContext,
-          isPriority: false,
-        })
+    if (buffer && buffer.length + cleaned.length > 800) {
+      if (buffer.length >= 80) {
+        chunks.push({ text: restoreCodeBlocks(buffer, codeMap), headingContext, isPriority: false })
       }
       buffer = cleaned
     } else {
       buffer = buffer ? buffer + '\n\n' + cleaned : cleaned
     }
   }
-
-  // 收尾
-  if (buffer.trim().length >= 30) {
-    chunks.push({
-      text: buffer.trim(),
-      headingContext,
-      isPriority: false,
-    })
+  if (buffer.length >= 80) {
+    chunks.push({ text: restoreCodeBlocks(buffer, codeMap), headingContext, isPriority: false })
   }
-
   return chunks
-}
-
-/**
- * 纯文本兜底切分（无标题时）
- */
-function fallbackSplit(text: string): NoteChunk[] {
-  const cleaned = stripInlineMarkdown(text)
-  if (!cleaned) return []
-
-  // 先尝试提取高亮/加粗段落
-  const paragraphs = cleaned.split(/\n{2,}/)
-  const priorityChunks: NoteChunk[] = []
-  const restParagraphs: string[] = []
-
-  for (const para of paragraphs) {
-    const trimmed = para.trim()
-    if (!trimmed) continue
-    if (hasPriorityMarkers(trimmed)) {
-      const c = stripInlineMarkdown(trimmed)
-      if (c.length >= 20) {
-        priorityChunks.push({
-          text: c,
-          headingContext: '',
-          isPriority: true,
-        })
-      }
-    } else {
-      restParagraphs.push(trimmed)
-    }
-  }
-
-  if (priorityChunks.length > 0) {
-    return priorityChunks
-  }
-
-  // 按长度切分
-  return splitByParagraphs(cleaned, '')
 }
 
 // ===== 公开 API =====
 
-/**
- * 将一篇笔记的原始 Markdown 正文拆成多个 Chunk
- *
- * @param rawMarkdown 去除 frontmatter 后的 Markdown 正文
- * @returns 可供出题的文本块列表（已去除行内格式）
- */
 export function chunkNote(rawMarkdown: string): NoteChunk[] {
   if (!rawMarkdown || !rawMarkdown.trim()) return []
 
   const sections = splitByHeadings(rawMarkdown)
 
-  // 无标题 → 兜底切分
+  // 无标题 → 兜底
   if (sections.length <= 1 && !sections[0]?.headingContext) {
-    return fallbackSplit(rawMarkdown)
+    const [protectedText, codeMap] = protectCodeBlocks(rawMarkdown)
+    const cleaned = stripInlineMarkdown(protectedText)
+    if (cleaned.length < 80) return []
+    const paragraphs = cleaned.split(/\n{2,}/).filter(Boolean)
+    return splitLongText(paragraphs, '', codeMap)
   }
 
   const allChunks: NoteChunk[] = []
-
   for (const section of sections) {
     if (!section.text) continue
-
-    // 1. 优先提取高亮/加粗段落
-    const priorityChunks = extractPriorityChunks(section)
-    if (priorityChunks.length > 0) {
-      allChunks.push(...priorityChunks)
-      continue
-    }
-
-    // 2. 过长段落二次切分
-    if (section.text.length > 800) {
-      allChunks.push(...splitByParagraphs(section.text, section.headingContext))
-    } else {
-      const cleaned = stripInlineMarkdown(section.text)
-      if (cleaned.length >= 30) {
-        allChunks.push({
-          text: cleaned,
-          headingContext: section.headingContext,
-          isPriority: false,
-        })
-      }
-    }
+    allChunks.push(...sectionToChunks(section))
   }
 
-  // 过滤太短的块
-  return allChunks.filter((c) => c.text.length >= 30)
+  return allChunks
 }

@@ -130,8 +130,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { loadAllNotes, loadNotesTree, removeNotes } from '@/services/storage'
+import { loadAllNotes, loadNotesTree, removeNotes, clearCardsAndReviews } from '@/services/storage'
 import { importFolder } from '@/services/local-fs'
 import { chunkNote } from '@/services/chunker'
 import { useSettingsStore } from '@/stores/settings'
@@ -142,7 +141,6 @@ import { Search, X, FileText } from 'lucide-vue-next'
 import type { NoteSource } from '@/types'
 import type { TreeNode } from '@/utils/tree'
 
-const router = useRouter()
 const notes = ref<NoteSource[]>([])
 const importing = ref(false)
 const activeId = ref<string>()
@@ -250,6 +248,10 @@ async function handleImport() {
   try {
     const imported = await importFolder()
     if (imported.length > 0) {
+      // 导入新笔记 → 清除旧卡片，防止新旧混在一起
+      await clearCardsAndReviews()
+      console.log('[SyncDeck] 导入新笔记，已清除所有旧卡片')
+
       notes.value = imported
 
       // 本地运行分块器，统计实际知识点数量

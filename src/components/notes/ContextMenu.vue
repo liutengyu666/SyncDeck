@@ -41,6 +41,7 @@ const visible = ref(false)
 const pos = reactive({ x: 0, y: 0 })
 const items = ref<ContextMenuItem[]>([])
 const menuEl = ref<HTMLElement | null>(null)
+void menuEl // used by template ref="menuEl"
 
 function open(event: MouseEvent | { x: number; y: number }, menuItems: ContextMenuItem[]) {
   items.value = menuItems

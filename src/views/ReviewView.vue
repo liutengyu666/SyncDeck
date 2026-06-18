@@ -26,6 +26,7 @@ import { ref, onMounted } from 'vue'
 import { useCardStore } from '@/stores/card'
 import { useSettingsStore } from '@/stores/settings'
 import { loadAllNotes, loadAllCards } from '@/services/storage'
+import type { Card, NoteSource } from '@/types'
 import CardStack from '@/components/card/CardStack.vue'
 
 const cardStore = useCardStore()
@@ -36,8 +37,23 @@ const notesExist = ref(false)
 
 onMounted(async () => {
   try {
+    // 0. Pinia store 跨路由保留：已有卡片则复用，不重载（clearCardsAndReviews 会 reset）
+    if (cardStore.remaining > 0) {
+      console.log(`[ReviewView] 复用已有 ${cardStore.remaining} 张卡片，保持当前位置`)
+      notesExist.value = true
+      loading.value = false
+      cardStore.startBackgroundPrewarm(10)
+      return
+    }
+
     // 1. 加载已有卡片
-    const savedCards = await loadAllCards()
+    let savedCards: Card[] = []
+    try {
+      savedCards = await loadAllCards()
+    } catch (e) {
+      console.warn('[ReviewView] 加载卡片失败', e)
+      savedCards = []
+    }
     const hasGeneratedCards = savedCards.some((c) => c.aiGenerated)
 
     console.log(
@@ -49,6 +65,7 @@ onMounted(async () => {
     if (hasGeneratedCards) {
       // 已有 AI 生成的卡片，直接进入复习
       cardStore.loadCards(savedCards)
+      notesExist.value = true // 有卡片就不用显示"无复习素材"
       loading.value = false
       // 后台检查是否有新笔记需要创建 pending 卡片，然后启动预热
       checkNewNotes().then(() => {
@@ -58,7 +75,13 @@ onMounted(async () => {
     }
 
     // 2. 无 AI 卡片 → 加载笔记，按需创建 pending 卡片
-    const notes = await loadAllNotes()
+    let notes: NoteSource[] = []
+    try {
+      notes = await loadAllNotes()
+    } catch (e) {
+      console.warn('[ReviewView] 加载笔记失败', e)
+      notes = []
+    }
     notesExist.value = notes.length > 0
 
     if (notes.length > 0) {
@@ -83,6 +106,8 @@ onMounted(async () => {
   } catch (e) {
     console.warn('[ReviewView] 加载失败', e)
     loading.value = false
+    // 只要 store 中有卡片就展示卡片栈，不掩盖为空状态
+    notesExist.value = cardStore.cards.length > 0
   }
 })
 
